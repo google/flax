@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import functools
 import jax
 import numpy as np
 from absl.testing import absltest
@@ -77,6 +78,29 @@ class LiftTest(absltest.TestCase):
     _, state = apply(f, mutable='intermediates')(params, module_hash, x)
     self.assertEqual(compiles, 3)  # applying again should not
     self.assertEqual(state['intermediates']['x'].sum(), 3 * 2 * 2)
+
+  def test_jit_inline(self):
+    def get_mlir(inline_mode):
+      @functools.partial(lift.jit, inline=inline_mode)
+      def block_fn(scope, module_hash, x):
+        del module_hash
+        return nn.dense(scope, x, 2)
+
+      def net(scope, x):
+        for i in range(3):
+          x = block_fn(scope.push(f'b_{i}'), i == -1, x)
+        return x
+
+      x = jnp.ones((2, 2))
+      _, params = init(net)(random.key(0), x)
+      return jax.jit(apply(net)).lower(params, x).as_text()
+
+    self.assertNotIn('func.func private @block_fn', get_mlir(True))
+    self.assertEqual(get_mlir(False).count('func.func private @block_fn'), 1)
+    if hasattr(jax, 'Inline'):
+      mlir_late = get_mlir(jax.Inline.XLA_LATE)
+      self.assertEqual(mlir_late.count('func.func private @block_fn'), 1)
+      self.assertEqual(mlir_late.count('inlineable = "xla_late"'), 3)
 
   def test_vjp(self):
     def g(scope, x, y):
