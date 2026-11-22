@@ -2791,6 +2791,64 @@ class TransformTest(parameterized.TestCase):
     self.assertEqual(trace_counts[0], 2 if retracing_scan else 1)
     self.assertEqual(trace_counts[1], 2 if retracing_scan else 1)
 
+  def test_jit_inline_xla_late(self):
+    trace_count = 0
+
+    class Block(nn.Module):
+      dim: int
+
+      @nn.compact
+      def __call__(self, x):
+        nonlocal trace_count
+        trace_count += 1
+        return nn.Dense(self.dim)(nn.relu(x)) + x
+
+    class MiniModel(nn.Module):
+      inline: bool | jax.Inline | None = None
+
+      def setup(self):
+        block_cls = (
+            Block
+            if self.inline is None
+            else nn.jit(Block, inline=self.inline)
+        )
+        self.layers = [block_cls(4, name=f'block_{i}') for i in range(3)]
+
+      def __call__(self, x):
+        for layer in self.layers:
+          x = layer(x)
+        return x
+
+    x = jnp.ones((2, 4))
+    ref_model = MiniModel(inline=None)
+    late_model = MiniModel(inline=jax.Inline.XLA_LATE)
+    inlined_model = MiniModel(inline=True)
+    variables = ref_model.init(random.key(0), x)
+
+    trace_count = 0
+    lowered_late = jax.jit(late_model.apply).lower(variables, x).as_text()
+    self.assertEqual(trace_count, 1)
+    # Check that all 3 layers share a single lowered callee definition.
+    core_fn_funcs = [
+        line
+        for line in lowered_late.splitlines()
+        if 'func.func private @core_fn' in line
+    ]
+    self.assertLen(core_fn_funcs, 1)
+    # Check that all 3 callsites invoke the shared callee and carry the
+    # per-callsite `inlineable = "xla_late"` frontend attribute.
+    self.assertEqual(lowered_late.count('call @core_fn('), 3)
+    self.assertEqual(lowered_late.count('inlineable = "xla_late"'), 3)
+
+    # With inline=True, JAX inlines the callee at lowering time.
+    lowered_inlined = jax.jit(inlined_model.apply).lower(variables, x).as_text()
+    self.assertNotIn('func.func private @core_fn', lowered_inlined)
+    self.assertNotIn('inlineable = "xla_late"', lowered_inlined)
+
+    expected = ref_model.apply(variables, x)
+    np.testing.assert_allclose(late_model.apply(variables, x), expected)
+    np.testing.assert_allclose(inlined_model.apply(variables, x), expected)
+
 
 if __name__ == '__main__':
   absltest.main()
