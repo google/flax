@@ -1604,6 +1604,7 @@ def jit(
     donate_argnums: int | Iterable[int] = (),
     device=None,
     backend: str | None = None,
+    inline: bool | jax.Inline = False,
 ) -> Callable[..., Any]:
   """Lifted version of ``jax.jit``.
 
@@ -1643,6 +1644,8 @@ def jit(
       ``jax.devices()[0]``.
     backend: a string representing the XLA backend: ``'cpu'``, ``'gpu'``, or
       ``'tpu'``.
+    inline: Optional boolean or :class:`jax.Inline` value controlling inlining
+      of calls to the jitted function (for example ``jax.Inline.XLA_LATE``).
 
   Returns:
     A wrapped version of ``fn``, set up for just-in-time compilation.
@@ -1668,6 +1671,7 @@ def jit(
       donate_argnums=donate_argnums,
       device=device,
       backend=backend,
+      inline=inline,
   )
   @functools.wraps(fn)
   def jitted(fingerprint, variable_groups, rng_groups, *args, **kwargs):
