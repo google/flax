@@ -925,15 +925,16 @@ def vmap(
 
 
 def jit(
-  target: Target,
-  variables: CollectionFilter = True,
-  rngs: PRNGSequenceFilter = True,
-  static_argnums: int | Iterable[int] = (),
-  static_argnames: str | Iterable[str] = (),
-  donate_argnums: int | Iterable[int] = (),
-  device=None,
-  backend: str | None = None,
-  methods=None,
+    target: Target,
+    variables: CollectionFilter = True,
+    rngs: PRNGSequenceFilter = True,
+    static_argnums: int | Iterable[int] = (),
+    static_argnames: str | Iterable[str] = (),
+    donate_argnums: int | Iterable[int] = (),
+    device=None,
+    backend: str | None = None,
+    methods=None,
+    inline: bool | jax.Inline = False,
 ) -> Target:
   """Lifted version of ``jax.jit``.
 
@@ -975,6 +976,8 @@ def jit(
     backend: a string representing the XLA backend: ``'cpu'``, ``'gpu'``, or
       ``'tpu'``.
     methods: If ``target`` is a ``Module``, the methods of ``Module`` to jit.
+    inline: Optional boolean or :class:`jax.Inline` value controlling inlining
+      of calls to the jitted function (for example ``jax.Inline.XLA_LATE``).
 
   Returns:
     A wrapped version of target, set up for just-in-time compilation.
@@ -991,6 +994,7 @@ def jit(
       device=device,
       backend=backend,
       methods=methods,
+      inline=inline,
   )
 
 

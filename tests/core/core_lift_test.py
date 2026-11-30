@@ -78,6 +78,38 @@ class LiftTest(absltest.TestCase):
     self.assertEqual(compiles, 3)  # applying again should not
     self.assertEqual(state['intermediates']['x'].sum(), 3 * 2 * 2)
 
+  def test_jit_inline_xla_late(self):
+    compiles = 0
+
+    def f_impl(scope, unused_module_hash, x):
+      nonlocal compiles
+      compiles += 1
+      return nn.dense(scope, x, 2)
+
+    f = lift.jit(f_impl, inline=jax.Inline.XLA_LATE)
+    x = jnp.ones((3, 2))
+    _, params = init(f)(random.key(0), 1, x)
+    compiles = 0
+
+    def run_twice(p0, p1, y):
+      y = apply(f)(p0, 1, y)
+      return apply(f)(p1, 1, y)
+
+    lowered_text = jax.jit(run_twice).lower(params, params, x).as_text()
+    self.assertEqual(compiles, 1)
+    # Check that both calls share a single lowered callee definition.
+    private_funcs = [
+        line
+        for line in lowered_text.splitlines()
+        if 'func.func private ' in line
+    ]
+    self.assertLen(private_funcs, 1)
+    # Check that both callsites carry the per-callsite `inlineable = "xla_late"`
+    # frontend attribute.
+    self.assertEqual(lowered_text.count('inlineable = "xla_late"'), 2)
+    expected = apply(f_impl)(params, 1, apply(f_impl)(params, 1, x))
+    np.testing.assert_allclose(run_twice(params, params, x), expected)
+
   def test_vjp(self):
     def g(scope, x, y):
       p = scope.param('test', nn.initializers.constant(0.5), ())
