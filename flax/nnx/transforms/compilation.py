@@ -37,6 +37,7 @@ from flax.nnx.transforms.transforms import (
   _resolve_bound_callable,
   _raise_bound_method_error,
 )
+from flax import typing as flax_typing
 from flax.typing import MISSING, Missing, PathParts
 
 F = tp.TypeVar('F', bound=tp.Callable[..., tp.Any])
@@ -168,7 +169,7 @@ def jit(
   keep_unused: bool = False,
   device: tp.Optional[jax.Device] = None,
   backend: tp.Optional[str] = None,
-  inline: bool = False,
+  inline: bool | flax_typing.Inline = False,
   graph: bool | None = None,
   graph_updates: bool | None = None,
 ) -> tp.Callable[[tp.Callable[P, R]], JitWrapped[P, R]]: ...
@@ -193,7 +194,7 @@ def jit(
   keep_unused: bool = False,
   device: tp.Optional[jax.Device] = None,
   backend: tp.Optional[str] = None,
-  inline: bool = False,
+  inline: bool | flax_typing.Inline = False,
   graph: bool | None = None,
   graph_updates: bool | None = None,
 ) -> JitWrapped[P, R]: ...
@@ -209,7 +210,7 @@ def jit(
   keep_unused: bool = False,
   device: tp.Optional[jax.Device] = None,
   backend: tp.Optional[str] = None,
-  inline: bool = False,
+  inline: bool | flax_typing.Inline = False,
   graph: bool | None = None,
   graph_updates: bool | None = None,
 ) -> JitWrapped[P, R] | tp.Callable[[tp.Callable[P, R]], JitWrapped[P, R]]:
@@ -344,8 +345,8 @@ def jit(
       Optional, a string representing the XLA backend: ``'cpu'``, ``'gpu'``, or
       ``'tpu'``.
     inline: Specify whether this function should be inlined into enclosing
-      jaxprs (rather than being represented as an application of the xla_call
-      primitive with its own subjaxpr). Default False.
+      jaxprs or lowered subcomputations (accepts a boolean or ``jax.Inline``).
+      Default False.
     graph: If ``True`` (default), uses graph-mode which supports the full
       NNX feature set including shared references, reference semantics, and
       structural changes to Modules inside the jitted function. If ``False``,
@@ -522,7 +523,7 @@ class SimpleJitWrapped(tp.Generic[P, R]):
       keep_unused: bool,
       device: tp.Optional[jax.Device],
       backend: tp.Optional[str],
-      inline: bool,
+      inline: bool | flax_typing.Inline,
       partial_args: tuple[tp.Any, ...],
       graph: bool,
       update_shardings: tuple[tp.Any, ...],
@@ -661,7 +662,7 @@ class SimpleJitPartialWrapped(tp.Generic[P, R]):
       keep_unused: bool,
       device: tp.Optional[jax.Device],
       backend: tp.Optional[str],
-      inline: bool,
+      inline: bool | flax_typing.Inline,
       partial_args: list[tp.Any],
       graph: bool,
       update_shardings: list[tp.Any],
@@ -744,7 +745,7 @@ def jit_partial(
     keep_unused: bool = False,
     device: tp.Optional[jax.Device] = None,
     backend: tp.Optional[str] = None,
-    inline: bool = False,
+    inline: bool | flax_typing.Inline = False,
     graph: bool | None = None,
     graph_updates: bool | None = None,
 ) -> SimpleJitPartialWrapped[..., R]:
@@ -795,7 +796,8 @@ def jit_partial(
     keep_unused: If ``True``, unused arguments are not pruned.
     device: Optional device to run on.
     backend: Optional backend to use.
-    inline: If ``True``, inline the function.
+    inline: Specify whether this function should be inlined into enclosing
+      jaxprs or lowered subcomputations (accepts a boolean or ``jax.Inline``).
     graph: If ``None``, uses the ``nnx_graph_mode`` config value.
     graph_updates: If ``True``, propagates updates on graph structure
       that happen inside the transform to the input graphs, has no
@@ -937,7 +939,7 @@ class JitWrapped(tp.Generic[P, R]):
     keep_unused: bool = False,
     device: tp.Optional[jax.Device] = None,
     backend: tp.Optional[str] = None,
-    inline: bool = False,
+    inline: bool | flax_typing.Inline = False,
   ):
     functools.update_wrapper(self, fun)
     self.fun: tp.Callable[P, R] = fun
