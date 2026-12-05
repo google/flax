@@ -179,6 +179,8 @@ def _create_obj_env(object_types):
   result = {}
   for obj_type in object_types:
     for name, top_method in inspect.getmembers(obj_type, inspect.isfunction):
+      if isinstance(inspect.getattr_static(obj_type, name), staticmethod):
+        continue
       if not name.startswith('_') or name == '__call__':
         result[(obj_type, name)] = top_method
   return result
@@ -406,14 +408,15 @@ def tabulate(
     for k, v in env.items()}
   _overwrite_methods(jits)
 
-  # Trace the top function (which indirectly traces all the others)
-  jits[(type(obj), method)](obj, *input_args, **input_kwargs)
+  try:
+    # Trace the top function (which indirectly traces all the others)
+    jits[(type(obj), method)](obj, *input_args, **input_kwargs)
+  finally:
+    # Restore the object's original methods
+    _overwrite_methods(env)
 
   # Sort call info in pre-order traversal order
   rows.sort(key=lambda x: x.call_order)
-
-  # Restore the object's original methods
-  _overwrite_methods(env)
 
   if depth is not None:
     rows = [row for row in rows if len(row.path) <= depth and row_filter(row)]

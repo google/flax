@@ -330,5 +330,30 @@ class SummaryTest(absltest.TestCase):
     x = jnp.zeros((4, 8))
     nnx.tabulate(net, x, console_kwargs={"width": 200})
 
+  def test_tabulate_error_restores_methods(self):
+    module = nnx.Linear(3, 4, rngs=nnx.Rngs(0))
+
+    with self.assertRaises(TypeError):
+      nnx.tabulate(module, jnp.ones((1, 5)))
+
+    self.assertEqual(module(jnp.ones((1, 3))).shape, (1, 4))
+
+  def test_tabulate_static_method(self):
+    class Foo(nnx.Module):
+      def __init__(self, rngs: nnx.Rngs):
+        self.linear = nnx.Linear(3, 4, rngs=rngs)
+
+      @staticmethod
+      def double(x):
+        return x * 2
+
+      def __call__(self, x):
+        return self.double(self.linear(x))
+
+    foo = Foo(nnx.Rngs(0))
+    nnx.tabulate(foo, jnp.ones((1, 3)))
+
+    self.assertEqual(foo.double(2), 4)
+
 if __name__ == '__main__':
   absltest.main()
