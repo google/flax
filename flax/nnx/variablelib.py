@@ -14,6 +14,7 @@
 # pytype: skip-file
 from __future__ import annotations
 
+import builtins
 import dataclasses
 import functools
 from functools import partial
@@ -641,7 +642,7 @@ class HijaxVariable(
   __slots__ = ('_treedef', '_leaves', '_var_type', '_ref')
   _treedef: PyTreeDef
   _leaves: tuple[Leaf, ...]
-  _var_type: type[Variable[tp.Any]]
+  _var_type: builtins.type[Variable[tp.Any]]
   _ref: bool
 
   @classmethod
@@ -649,7 +650,7 @@ class HijaxVariable(
     cls,
     leaves: tuple[Leaf, ...],
     treedef: PyTreeDef,
-    var_type: type[Variable[A]],
+    var_type: builtins.type[Variable[A]],
     *,
     ref: bool = False,
   ):
@@ -681,7 +682,7 @@ class HijaxVariable(
     )
 
   @property
-  def var_type(self) -> type[Variable[A]]:
+  def var_type(self) -> builtins.type[Variable[A]]:
     return self._var_type
 
   _trace_state = _as_hijax_property('_trace_state', get=True, set=False)
@@ -817,7 +818,7 @@ hjx.register_hitype(HijaxVariable, _to_abstract_variable)
 # ---------------------------------
 class AbstractVariable(tp.Generic[A], hjx.HiType):
   __slots__ = ['_var_type', '_treedef', '_leaves', '_ref']
-  _var_type: type[Variable[A]]
+  _var_type: builtins.type[Variable[A]]
   _treedef: PyTreeDef
   _leaves: tuple[hjx.AbstractValue, ...]
   _ref: bool
@@ -834,7 +835,7 @@ class AbstractVariable(tp.Generic[A], hjx.HiType):
 
   def __init__(
       self,
-      var_type: type[Variable[A]],
+      var_type: builtins.type[Variable[A]],
       treedef: PyTreeDef,
       leaves: tuple[hjx.AbstractValue, ...],
       *,
@@ -1647,7 +1648,7 @@ class Variable(tp.Generic[A], reprlib.Representable, metaclass=VariableMeta):
       if (
         index == ...
         and isinstance(value, jax.Array)
-        and value.shape == self._raw_value[index].shape
+        and value.shape == self._raw_value.shape
         and value.dtype == self._raw_value.dtype
         and (
           getattr(value, 'sharding', None)

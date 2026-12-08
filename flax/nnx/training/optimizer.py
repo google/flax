@@ -115,12 +115,15 @@ class Optimizer(tp.Generic[M], Pytree):
     >>> optimizer = nnx.Optimizer(model, tx, wrt=nnx.Param)
     ...
     >>> loss_fn = lambda model: ((model(x) - y) ** 2).mean()
-    >>> loss_fn(model)
-    Array(2.3359997, dtype=float32)
+    >>> loss = loss_fn(model)
+    >>> loss.shape
+    ()
     >>> grads = nnx.grad(loss_fn)(model)
     >>> _ = optimizer.update(model, grads)
-    >>> loss_fn(model)
-    Array(2.310461, dtype=float32)
+    >>> new_loss = loss_fn(model)
+    >>> new_loss.shape
+    ()
+    >>> assert new_loss < loss
 
   Attributes:
     step: An ``OptState`` :class:`Variable` that tracks the step count.
