@@ -160,12 +160,6 @@ class IndexMap(dict[Index, tp.Any]):
     return IndexMap((index, value) for value, index in refmap.items())
 
 
-if config.flax_use_flaxlib:
-  import flaxlib  # type: ignore[import]
-
-  globals()['IndexMap'] = flaxlib.IndexMap
-
-
 # RefMap = dict
 class RefMap(tp.MutableMapping[tp.Any, int], reprlib.MappingReprMixin):
   """A mapping that hashes keys by their identity."""
@@ -211,15 +205,6 @@ class RefMap(tp.MutableMapping[tp.Any, int], reprlib.MappingReprMixin):
 
   def items(self) -> tp.ItemsView[tp.Any, int]:
     return self._mapping.values()  # type: ignore
-
-
-# save python version
-PythonRefMap = RefMap
-
-if config.flax_use_flaxlib:
-  import flaxlib  # type: ignore[import]
-
-  globals()['RefMap'] = flaxlib.RefMap
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -385,13 +370,6 @@ class NodeRef(tp.Generic[Node], reprlib.Representable):
     )
 
 
-if config.flax_use_flaxlib:
-  import flaxlib  # type: ignore[import]
-
-  jax.tree_util.register_static(flaxlib.NodeRef)
-  globals()['NodeRef'] = flaxlib.NodeRef
-
-
 @dataclasses.dataclass(frozen=True, repr=False)
 class VariableDef(reprlib.Representable, tp.Generic[Node]):
   type: type[Node]
@@ -452,13 +430,6 @@ class VariableDef(reprlib.Representable, tp.Generic[Node]):
       path=path,
       subtree_renderer=subtree_renderer,
     )
-
-
-if config.flax_use_flaxlib:
-  import flaxlib  # type: ignore[import]
-
-  jax.tree_util.register_static(flaxlib.VariableDef)
-  globals()['VariableDef'] = flaxlib.VariableDef
 
 
 @dataclasses.dataclass(frozen=True, repr=False)
@@ -564,12 +535,6 @@ class NodeDef(tp.Generic[Node], reprlib.Representable):
       subtree_renderer=subtree_renderer,
     )
 
-
-if config.flax_use_flaxlib:
-  import flaxlib  # type: ignore[import]
-
-  jax.tree_util.register_static(flaxlib.NodeDef)
-  globals()['NodeDef'] = flaxlib.NodeDef
 
 @jax.tree_util.register_static
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -1646,7 +1611,7 @@ def _cached_partial(
     raise ValueError(
       'cached_partial is a graph-mode-only API and requires graph_updates=True.'
     )
-  cache: tp.MutableMapping[tp.Any, StaticCache] = PythonRefMap()  # type: ignore
+  cache: tp.MutableMapping[tp.Any, StaticCache] = RefMap()  # pyrefly: ignore[bad-assignment]
   original_ref_index: RefMap = RefMap()
   index_ref: IndexMap = IndexMap()
   cached_ref_index: RefMap = RefMap()
