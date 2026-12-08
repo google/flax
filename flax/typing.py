@@ -45,6 +45,7 @@ PRNGKey = jax.Array
 RNGSequences = dict[str, PRNGKey]
 Dtype = Union[jax.typing.DTypeLike, Any]
 Shape = Sequence[int]
+Inline = Any  # bool | jax.Inline
 K = TypeVar('K')
 
 class Key(Hashable, Protocol):

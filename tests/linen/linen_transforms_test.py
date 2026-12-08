@@ -2072,6 +2072,103 @@ class TransformTest(parameterized.TestCase):
     for count in jax.tree.leaves(counts):
       self.assertEqual(count, 2)
 
+  @parameterized.named_parameters(
+      ('class', 'class'),
+      ('method_compact', 'method_compact'),
+      ('method_setup', 'method_setup'),
+  )
+  def test_jit_inline(self, mode: str):
+    def run_stack(inline_mode):
+      traces = 0
+
+      if mode == 'class':
+        class Block(nn.Module):
+          features: int = 4
+
+          @nn.compact
+          def __call__(self, x):
+            nonlocal traces
+            traces += 1
+            y = nn.Dense(self.features)(x)
+            rng = self.make_rng('dropout')
+            return y * jax.random.bernoulli(rng, 0.5, y.shape)
+
+        block_cls = nn.jit(Block, inline=inline_mode)
+      elif mode == 'method_compact':
+        class Block(nn.Module):
+          features: int = 4
+
+          @partial(nn.jit, inline=inline_mode)
+          @nn.compact
+          def __call__(self, x):
+            nonlocal traces
+            traces += 1
+            y = nn.Dense(self.features)(x)
+            rng = self.make_rng('dropout')
+            return y * jax.random.bernoulli(rng, 0.5, y.shape)
+
+        block_cls = Block
+      else:
+        class Block(nn.Module):
+          features: int = 4
+
+          def setup(self):
+            self.dense = nn.Dense(self.features)
+
+          @partial(nn.jit, inline=inline_mode)
+          def __call__(self, x):
+            nonlocal traces
+            traces += 1
+            y = self.dense(x)
+            rng = self.make_rng('dropout')
+            return y * jax.random.bernoulli(rng, 0.5, y.shape)
+
+        block_cls = Block
+
+      class Stack(nn.Module):
+        @nn.compact
+        def __call__(self, x):
+          outs = []
+          for i in range(4):
+            x = block_cls(name=f'block_{i}')(x)
+            outs.append(x)
+          return x, outs
+
+      x = jnp.ones((8, 4))
+      variables = Stack().init(
+          {'params': jax.random.key(0), 'dropout': jax.random.key(1)}, x
+      )
+      traces = 0
+      fn = jax.jit(
+          lambda v, x, r: Stack().apply(v, x, rngs={'dropout': r})
+      )
+      lowered = fn.lower(variables, x, jax.random.key(2))
+      trace_count = traces
+      _, outs = fn(variables, x, jax.random.key(2))
+      return trace_count, lowered.as_text(), outs
+
+    fn_symbol = (
+        'func.func private @core_fn'
+        if mode == 'class'
+        else 'func.func private @__call__'
+    )
+
+    traces_true, mlir_true, _ = run_stack(True)
+    self.assertEqual(traces_true, 1)
+    self.assertNotIn(fn_symbol, mlir_true)
+
+    traces_false, mlir_false, _ = run_stack(False)
+    self.assertEqual(traces_false, 1)
+    self.assertEqual(mlir_false.count(fn_symbol), 1)
+
+    if hasattr(jax, 'Inline'):
+      traces_late, mlir_late, outs = run_stack(jax.Inline.XLA_LATE)
+      self.assertEqual(traces_late, 1)
+      # Single shared lowered computation across all 4 blocks with make_rng.
+      self.assertEqual(mlir_late.count(fn_symbol), 1)
+      self.assertEqual(mlir_late.count('inlineable = "xla_late"'), 4)
+      self.assertFalse(jnp.array_equal(outs[0], outs[1]))
+
   @parameterized.named_parameters(('class', True), ('method', False))
   def test_jit_reuse_nested_submodules(self, jit_class: bool):
     test = self
