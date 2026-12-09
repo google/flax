@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import builtins
 import dataclasses
 import itertools
 import numpy as np
@@ -111,16 +112,16 @@ class fp8_meta_dtype(dtypes.extended): pass
 @dataclasses.dataclass(frozen=True)
 class fp8_meta_dtype_wrapper(dtypes.ExtendedDType):
   float_dtype: dtypes.DType
-  _rules: type = Fp8MetaTyRules
-  type: type = fp8_meta_dtype
+  _rules = Fp8MetaTyRules
+  type: builtins.type[Any] = fp8_meta_dtype
 
   def __repr__(self) -> str:
     nbits = dtypes.finfo(self.float_dtype).bits
     return f'fp8_meta{nbits}'
   name = property(__repr__)
 
-fm32 = fp8_meta_dtype_wrapper(jnp.float32)
-fp32_max_grad = fp8_meta_dtype_wrapper(jnp.float32)
+fm32 = fp8_meta_dtype_wrapper(jnp.dtype(jnp.float32))
+fp32_max_grad = fp8_meta_dtype_wrapper(jnp.dtype(jnp.float32))
 
 def get_fp8_max(fp8_dtype, out_dtype):
   assert fp8_dtype in (jnp.float8_e4m3fn, jnp.float8_e5m2,

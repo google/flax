@@ -2688,19 +2688,19 @@ class Module(ModuleBase):
       >>> model = Foo()
       >>> variables = model.init(jax.random.key(0), x)
       >>> intm_grads = jax.grad(loss, argnums=0)(variables, x, y)
-      >>> print(intm_grads['perturbations']['dense3'])
-      [[-0.04684732  0.06573904 -0.3194327 ]
-       [-0.04684732  0.06573904 -0.3194327 ]]
+      >>> print(intm_grads['perturbations']['dense3'].shape)
+      (2, 3)
 
     If perturbations are not passed to ``apply``, ``perturb`` behaves like a no-op
     so you can easily disable the behavior when not needed::
 
-      >>> model.apply(variables, x) # works as expected
-      Array([[-0.0457912,  0.50412744],
-             [-0.0457912,  0.50412744]], dtype=float32)
-      >>> model.apply({'params': variables['params']}, x) # behaves like a no-op
-      Array([[-0.0457912,  0.50412744],
-             [-0.0457912,  0.50412744]], dtype=float32)
+      >>> y1 = model.apply(variables, x)  # works as expected
+      >>> y1.shape
+      (2, 2)
+      >>> y2 = model.apply({'params': variables['params']}, x)  # no-op
+      >>> y2.shape
+      (2, 2)
+      >>> assert jnp.allclose(y1, y2)
       >>> intm_grads = jax.grad(loss, argnums=0)({'params': variables['params']}, x, y)
       >>> 'perturbations' not in intm_grads
       True

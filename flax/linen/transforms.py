@@ -934,6 +934,7 @@ def jit(
   device=None,
   backend: str | None = None,
   methods=None,
+  inline: bool | jax.Inline = False,
 ) -> Target:
   """Lifted version of ``jax.jit``.
 
@@ -975,6 +976,9 @@ def jit(
     backend: a string representing the XLA backend: ``'cpu'``, ``'gpu'``, or
       ``'tpu'``.
     methods: If ``target`` is a ``Module``, the methods of ``Module`` to jit.
+    inline: Specify whether this function should be inlined into enclosing
+      jaxprs or lowered subcomputations (accepts a boolean or ``jax.Inline``).
+      Defaults to ``False``.
 
   Returns:
     A wrapped version of target, set up for just-in-time compilation.
@@ -990,6 +994,7 @@ def jit(
       donate_argnums=donate_argnums,
       device=device,
       backend=backend,
+      inline=inline,
       methods=methods,
   )
 

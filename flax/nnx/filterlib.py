@@ -12,13 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import builtins
 import dataclasses
-from flax.typing import Key, PathParts
+import types
 import typing as tp
 
+from flax.typing import Key, PathParts
+
 if tp.TYPE_CHECKING:
-  ellipsis = builtins.ellipsis
+  ellipsis = types.EllipsisType
 else:
   ellipsis = tp.Any
 

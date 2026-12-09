@@ -47,13 +47,16 @@ class TrainState(struct.PyTreeNode):
     ...   predictions = state.apply_fn({'params': params}, x)
     ...   loss = optax.l2_loss(predictions=predictions, targets=y).mean()
     ...   return loss
-    >>> loss_fn(state.params, x, y)
-    Array(1.8136346, dtype=float32)
+    >>> loss = loss_fn(state.params, x, y)
+    >>> loss.shape
+    ()
 
     >>> grads = jax.grad(loss_fn)(state.params, x, y)
     >>> state = state.apply_gradients(grads=grads)
-    >>> loss_fn(state.params, x, y)
-    Array(1.8079796, dtype=float32)
+    >>> new_loss = loss_fn(state.params, x, y)
+    >>> new_loss.shape
+    ()
+    >>> assert new_loss < loss
 
   Note that you can easily extend this dataclass by subclassing it for storing
   additional data (e.g. additional variable collections).

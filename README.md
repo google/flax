@@ -68,7 +68,7 @@ comes with everything you need to start your research, including:
 
 Flax uses JAX, so do check out [JAX installation instructions on CPUs, GPUs and TPUs](https://jax.readthedocs.io/en/latest/installation.html).
 
-You will need Python 3.8 or later. Install Flax from PyPi:
+You will need Python 3.12 or later. Install Flax from PyPi:
 
 ```
 pip install flax
@@ -158,7 +158,7 @@ To cite this repository:
   author = {Jonathan Heek and Anselm Levskaya and Avital Oliver and Marvin Ritter and Bertrand Rondepierre and Andreas Steiner and Marc van {Z}ee},
   title = {{F}lax: A neural network library and ecosystem for {JAX}},
   url = {http://github.com/google/flax},
-  version = {0.12.10},
+  version = {0.12.12},
   year = {2026},
 }
 ```
