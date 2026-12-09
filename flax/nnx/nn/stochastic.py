@@ -133,6 +133,11 @@ class Dropout(Module):
     if (self.rate == 0.0) or deterministic:
       return inputs
 
+    if not 0.0 <= self.rate <= 1.0:
+      raise ValueError(
+        f'rate must be in the range [0, 1], but got {self.rate}.'
+      )
+
     # Prevent gradient NaNs in 1.0 edge-case.
     if self.rate == 1.0:
       return jnp.zeros_like(inputs)
