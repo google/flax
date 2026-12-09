@@ -418,8 +418,8 @@ class RoPE(Module):
     """
     seq_len, embedding_size = x.shape[-2:]
     if input_positions is None and self.cached_sin is not None and self.cached_cos is not None:
-      sin = self.cached_sin.value[:seq_len]
-      cos = self.cached_cos.value[:seq_len]
+      sin = self.cached_sin[:seq_len]
+      cos = self.cached_cos[:seq_len]
     else:
       if input_positions is None:
         input_positions = jnp.arange(float(seq_len))

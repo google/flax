@@ -1956,61 +1956,61 @@ class Variable(tp.Generic[A], reprlib.Representable, metaclass=VariableMeta):
   def __imatmul__(self: V, other) -> V:
     raise NotImplementedError(
       'In-place operations are no longer supported for Variable.\n'
-      'Use `variable.value @= x` instead.'
+      'Use `variable[...] @= x` instead.'
     )
 
   def __itruediv__(self: V, other) -> V:
     raise NotImplementedError(
       'In-place operations are no longer supported for Variable.\n'
-      'Use `variable.value /= x` instead.'
+      'Use `variable[...] /= x` instead.'
     )
 
   def __ifloordiv__(self: V, other) -> V:
     raise NotImplementedError(
       'In-place operations are no longer supported for Variable.\n'
-      'Use `variable.value //= x`` instead.'
+      'Use `variable[...] //= x` instead.'
     )
 
   def __imod__(self: V, other) -> V:
     raise NotImplementedError(
       'In-place operations are no longer supported for Variable.\n'
-      'Use `variable.value %= x` instead.'
+      'Use `variable[...] %= x` instead.'
     )
 
   def __ipow__(self: V, other) -> V:
     raise NotImplementedError(
       'In-place operations are no longer supported for Variable.\n'
-      'Use `variable.value **= x`` instead.'
+      'Use `variable[...] **= x` instead.'
     )
 
   def __ilshift__(self: V, other) -> V:
     raise NotImplementedError(
       'In-place operations are no longer supported for Variable.\n'
-      'Use `variable.value <<= x`` instead.'
+      'Use `variable[...] <<= x` instead.'
     )
 
   def __irshift__(self: V, other) -> V:
     raise NotImplementedError(
       'In-place operations are no longer supported for Variable.\n'
-      'Use `variable.value >>= x`` instead.'
+      'Use `variable[...] >>= x` instead.'
     )
 
   def __iand__(self: V, other) -> V:
     raise NotImplementedError(
       'In-place operations are no longer supported for Variable.\n'
-      'Use `variable.value &= x` instead.'
+      'Use `variable[...] &= x` instead.'
     )
 
   def __ixor__(self: V, other) -> V:
     raise NotImplementedError(
       'In-place operations are no longer supported for Variable.\n'
-      'Use `variable.value ^= x` instead.'
+      'Use `variable[...] ^= x` instead.'
     )
 
   def __ior__(self: V, other) -> V:
     raise NotImplementedError(
       'In-place operations are no longer supported for Variable.\n'
-      'Use `variable.value |= x` instead.'
+      'Use `variable[...] |= x` instead.'
     )
 
   __neg__ = _variable_unary_operator('__neg__')
