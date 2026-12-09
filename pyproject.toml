@@ -208,6 +208,8 @@ filterwarnings = [
     # DeprecationWarning: Using 'Module.sow()' / 'Module.perturb()' outside of 'nnx.capture()' is deprecated
     "ignore:.*Using 'Module.sow\\(\\)' outside of 'nnx.capture\\(\\)' is deprecated.*:DeprecationWarning",
     "ignore:(?s).*Using 'Module.perturb\\(\\)' outside of 'nnx.capture\\(\\)' is deprecated.*:DeprecationWarning",
+    # DeprecationWarning: jax.sharding.SingleDeviceSharding is deprecated (still referenced by orbax-checkpoint).
+    "ignore:.*jax\\.sharding\\.SingleDeviceSharding is deprecated.*:DeprecationWarning",
 ]
 doctest_optionflags = ["NUMBER", "ELLIPSIS"]
 

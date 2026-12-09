@@ -204,6 +204,55 @@ class TestJIT(parameterized.TestCase):
     y = m(jnp.ones((1, 2)))
     assert n == 1
 
+  @parameterized.parameters(
+      (True, True),
+      (True, False),
+      (False, False),
+  )
+  def test_jit_inline(self, graph_mode, graph_updates):
+    def get_mlir(inline_mode):
+      class Block(nnx.Module):
+        def __init__(self, *, rngs: nnx.Rngs):
+          self.linear = nnx.Linear(4, 4, rngs=rngs)
+
+        @nnx.jit(
+            inline=inline_mode, graph=graph_mode, graph_updates=graph_updates
+        )
+        def __call__(self, x: jax.Array, rng: jax.Array) -> jax.Array:
+          return self.linear(x) * jax.random.bernoulli(rng, 0.5, x.shape)
+
+      blocks = [Block(rngs=nnx.Rngs(i)) for i in range(3)]
+      x = jnp.ones((2, 4))
+
+      @nnx.jit(graph=graph_mode, graph_updates=graph_updates)
+      def forward(blocks, x, rng):
+        for i, block in enumerate(blocks):
+          x = block(x, jax.random.fold_in(rng, i))
+        return x
+
+      return forward.lower(blocks, x, jax.random.key(0)).as_text()
+
+    self.assertNotIn('func.func private @__call__', get_mlir(True))
+    self.assertEqual(get_mlir(False).count('func.func private @__call__'), 1)
+    if hasattr(jax, 'Inline'):
+      mlir_late = get_mlir(jax.Inline.XLA_LATE)
+      self.assertEqual(mlir_late.count('func.func private @__call__'), 1)
+      self.assertEqual(mlir_late.count('inlineable = "xla_late"'), 3)
+
+      if not (graph_mode and graph_updates):
+        m = nnx.Linear(4, 4, rngs=nnx.Rngs(0))
+        step = nnx.jit_partial(
+            lambda m, x: m(x),
+            m,
+            inline=jax.Inline.XLA_LATE,
+            graph=graph_mode,
+            graph_updates=graph_updates,
+        )
+        outer_mlir = (
+            jax.jit(step).lower(jnp.ones((2, 4))).as_text()
+        )
+        self.assertIn('inlineable = "xla_late"', outer_mlir)
+
   def test_graph_updates_unflatten(self):
     n = 0
 

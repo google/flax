@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import builtins
 import dataclasses
 import itertools
 import numpy as np
@@ -112,7 +113,7 @@ class fp8_meta_dtype(dtypes.extended): pass
 class fp8_meta_dtype_wrapper(dtypes.ExtendedDType):
   float_dtype: dtypes.DType
   _rules = Fp8MetaTyRules
-  type: type = fp8_meta_dtype
+  type: builtins.type[Any] = fp8_meta_dtype
 
   def __repr__(self) -> str:
     nbits = dtypes.finfo(self.float_dtype).bits
