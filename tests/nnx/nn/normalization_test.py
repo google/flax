@@ -594,5 +594,37 @@ class TestLinenConsistency(parameterized.TestCase):
     )
 
 
+class TestSymbolicFeatureShape(parameterized.TestCase):
+  """The optional scale and bias are tested with `is not None`, not truthiness:
+  a Variable's truth value is the length of its value, which is unknown when
+  the feature size is a symbolic dimension."""
+
+  @parameterized.named_parameters(
+    ('layernorm', lambda: nnx.LayerNorm(4, rngs=nnx.Rngs(0))),
+    ('rmsnorm', lambda: nnx.RMSNorm(4, rngs=nnx.Rngs(0))),
+    (
+      'groupnorm',
+      lambda: nnx.GroupNorm(4, num_groups=None, group_size=1, rngs=nnx.Rngs(0)),
+    ),
+    ('instancenorm', lambda: nnx.InstanceNorm(4, rngs=nnx.Rngs(0))),
+  )
+  def test_export_with_symbolic_features(self, make_norm):
+    graphdef, state = nnx.split(make_norm())
+
+    def apply(state, x):
+      return nnx.merge(graphdef, state)(x)
+
+    (n,) = jax.export.symbolic_shape('n')
+    exported = jax.export.export(jax.jit(apply))(
+      jax.tree.map(lambda a: jax.ShapeDtypeStruct((n,), a.dtype), state),
+      jax.ShapeDtypeStruct((2, 3, n), jnp.float32),
+    )
+
+    x = jax.random.normal(jax.random.key(0), (2, 3, 4))
+    np.testing.assert_allclose(
+      exported.call(state, x), apply(state, x), rtol=1e-5, atol=1e-5
+    )
+
+
 if __name__ == '__main__':
   absltest.main()
