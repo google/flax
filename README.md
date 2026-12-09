@@ -89,11 +89,9 @@ pip install "flax[all]"
 
 ## What does Flax look like?
 
-We provide three examples using the Flax API: a simple multi-layer perceptron, a CNN and an auto-encoder.
-
-To learn more about the `Module` abstraction, check out our [docs](https://flax.readthedocs.io/), our [broad intro to the Module abstraction](https://github.com/google/flax/blob/main/docs/linen_intro.ipynb). For additional concrete demonstrations of best practices, refer to our
-[guides](https://flax.readthedocs.io/en/latest/guides/index.html) and
-[developer notes](https://flax.readthedocs.io/en/latest/developer_notes/index.html).
+The examples below use `nnx.Module` to define a multilayer perceptron, a CNN and an autoencoder.
+[Flax NNX basics](https://flax.readthedocs.io/en/latest/nnx_basics.html) shows how to define a module and inspect its state.
+See the [NNX guides](https://flax.readthedocs.io/en/latest/guides/index.html) for more examples.
 
 Example of an MLP:
 
