@@ -12,8 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import functools
+
+import jax
 import jax, jax.numpy as jnp
 from jax.lax import Precision
+
 
 from flax import linen
 from flax import nnx
@@ -107,6 +111,40 @@ class TestMultiHeadAttention(parameterized.TestCase):
 
       assert y1.shape == (1, 1, 4)
       assert y2.shape == (1, 1, 4)
+
+  def test_decode_with_is_causal_matches_cache_mask(self):
+    """``is_causal=True`` during decode must not keep only key position 0."""
+
+    def make_model():
+      return nnx.MultiHeadAttention(
+        num_heads=2,
+        in_features=4,
+        qkv_features=4,
+        decode=True,
+        rngs=nnx.Rngs(0),
+        kernel_init=nnx.initializers.normal(),
+        bias_init=nnx.initializers.zeros_init(),
+      )
+
+    model_cache_mask = make_model()
+    model_causal = make_model()
+
+    seq = jax.random.normal(jax.random.key(1), (1, 4, 4))
+    model_cache_mask.init_cache(seq.shape)
+    model_causal.init_cache(seq.shape)
+
+    outs_cache = []
+    outs_causal = []
+    for t in range(4):
+      token = seq[:, t : t + 1, :]
+      outs_cache.append(model_cache_mask(token, decode=True, is_causal=False))
+      outs_causal.append(model_causal(token, decode=True, is_causal=True))
+
+    np.testing.assert_allclose(
+      jnp.concatenate(outs_cache, axis=1),
+      jnp.concatenate(outs_causal, axis=1),
+      atol=1e-5,
+    )
 
   @parameterized.product(keep_rngs=[True, False])
   def test_keep_rngs(self, keep_rngs):
@@ -383,6 +421,24 @@ class TestGQADotProductAttention(parameterized.TestCase):
     np.testing.assert_allclose(nnx_out, jax_out, atol=1e-3, rtol=1e-3)
 
 
+class TestDropoutRateValidation(parameterized.TestCase):
+
+  @parameterized.parameters(
+    (-0.5, 1, r'dropout_rate must be in the range \[0, 1\)'),
+    (1.0, 1, r'dropout_rate must be in the range \[0, 1\)'),
+    (1.5, 1, r'dropout_rate must be in the range \[0, 1\)'),
+    (float('nan'), 1, r'dropout_rate must be in the range \[0, 1\)'),
+    (float('inf'), 1, r'dropout_rate must be in the range \[0, 1\)'),
+    (0.5, None, r'dropout_rng is required'),
+  )
+  def test_invalid_dropout_args(self, rate, rng_seed, match):
+    q = jnp.ones((2, 4, 2, 8))
+    rng = jax.random.key(rng_seed) if rng_seed is not None else None
+    with self.assertRaisesRegex(ValueError, match):
+      nnx.dot_product_attention(q, q, q, dropout_rate=rate,
+                                deterministic=False, dropout_rng=rng)
+
+
 class TestDotProductAttentionValidation(parameterized.TestCase):
 
   @parameterized.parameters(
@@ -400,7 +456,185 @@ class TestDotProductAttentionValidation(parameterized.TestCase):
                                 dropout_rng=jax.random.key(0))
 
 
+class TestRoPE(absltest.TestCase):
+
+  def _math_rope(self, x_np, theta):
+    """Apply RoPE using its mathematical definition (2D rotation per frequency band)."""
+    # x_np: (..., seq_len, head_dim)
+    seq_len, head_dim = x_np.shape[-2], x_np.shape[-1]
+    d_2 = head_dim // 2
+    positions = np.arange(seq_len, dtype=np.float32)
+    freqs = 1.0 / (
+      theta ** (np.arange(0, head_dim, 2, dtype=np.float32) / head_dim)
+    )
+    angles = np.outer(positions, freqs)  # (seq_len, d_2)
+    cos = np.cos(angles)
+    sin = np.sin(angles)
+    # Broadcast across any leading dimensions
+    n_prefix = x_np.ndim - 2
+    if n_prefix > 0:
+      cos = np.reshape(cos, (1,) * n_prefix + cos.shape)
+      sin = np.reshape(sin, (1,) * n_prefix + sin.shape)
+    x1 = x_np[..., :d_2]
+    x2 = x_np[..., d_2:]
+    y1 = x1 * cos - x2 * sin
+    y2 = x1 * sin + x2 * cos
+    return np.concatenate([y1, y2], axis=-1)
+
+  def test_matches_math_single_head(self):
+    """RoPE.__call__ matches mathematical RoPE definition on a single (seq, dim) input."""
+    seq_len, head_dim = 32, 64
+    x = jax.random.normal(jax.random.key(0), (seq_len, head_dim))
+
+    flax_rope = nnx.RoPE(theta=10000.0)
+    out_flax = flax_rope(x)
+
+    out_math = self._math_rope(np.array(x), theta=10000.0)
+
+    np.testing.assert_allclose(out_flax, out_math, atol=1e-5)
+
+  def test_matches_math_multi_head(self):
+    """RoPE applied per-head via vmap matches mathematical RoPE definition with heads."""
+    seq_len, num_heads, head_dim = 16, 4, 32
+    x = jax.random.normal(jax.random.key(1), (seq_len, num_heads, head_dim))
+
+    flax_rope = nnx.RoPE(theta=10000.0)
+    out_flax = jax.vmap(flax_rope, in_axes=1, out_axes=1)(x)
+
+    # x is (seq, heads, dim); transpose to (heads, seq, dim) for mathematical rope over seq
+    x_np = np.array(x).transpose(1, 0, 2)
+    out_math = self._math_rope(x_np, theta=10000.0).transpose(1, 0, 2)
+
+    np.testing.assert_allclose(out_flax, out_math, atol=1e-5)
+
+  def test_dot_product_attention_with_rope_matches_math(self):
+    """Full attention with RoPE matches manual math-RoPE + standard attention."""
+    batch, seq_len, num_heads, head_dim = 2, 16, 4, 32
+
+    key = jax.random.key(42)
+    k1, k2, k3 = jax.random.split(key, 3)
+    query = jax.random.normal(k1, (batch, seq_len, num_heads, head_dim))
+    kv = jax.random.normal(k2, (batch, seq_len, num_heads, head_dim))
+    value = jax.random.normal(k3, (batch, seq_len, num_heads, head_dim))
+
+    def apply_math_rope(x):
+      x_np = np.array(x).transpose(0, 2, 1, 3)  # (batch, heads, seq, dim)
+      out = self._math_rope(x_np, theta=10000.0)
+      return jnp.array(out.transpose(0, 2, 1, 3))  # back to (batch, seq, heads, dim)
+
+    q_math = apply_math_rope(query)
+    k_math = apply_math_rope(kv)
+    out_math = nnx.dot_product_attention(q_math, k_math, value)
+
+    flax_rope = nnx.RoPE(theta=10000.0)
+    out_flax = nnx.dot_product_attention_with_rope(
+      query, kv, value, rope=flax_rope
+    )
+
+    np.testing.assert_allclose(out_flax, out_math, atol=1e-5)
+
+  def test_dot_product_attention_with_rope_input_positions(self):
+    """Explicit input_positions work and default positions match arange."""
+    batch, seq_len, num_heads, head_dim = 2, 6, 4, 8
+
+    key = jax.random.key(0)
+    k1, k2, k3 = jax.random.split(key, 3)
+    query = jax.random.normal(k1, (batch, seq_len, num_heads, head_dim))
+    kv = jax.random.normal(k2, (batch, seq_len, num_heads, head_dim))
+    value = jax.random.normal(k3, (batch, seq_len, num_heads, head_dim))
+
+    rope = nnx.RoPE(theta=10000.0)
+    out_default = nnx.dot_product_attention_with_rope(
+      query, kv, value, rope=rope
+    )
+    # Positions are shared by every head, so arange must match the default.
+    out_arange = nnx.dot_product_attention_with_rope(
+      query, kv, value, rope=rope, input_positions=jnp.arange(seq_len)
+    )
+    np.testing.assert_allclose(out_arange, out_default, atol=1e-6)
+
+    # RoPE encodes relative position: a uniform shift preserves every pairwise
+    # difference, so the attention output must not change.
+    out_shifted = nnx.dot_product_attention_with_rope(
+      query, kv, value, rope=rope, input_positions=jnp.arange(seq_len) + 3
+    )
+    np.testing.assert_allclose(out_shifted, out_default, atol=1e-5)
+
+    # Non-uniform positions change the relative differences, so they must
+    # produce a different result — proving the positions take effect.
+    out_scaled = nnx.dot_product_attention_with_rope(
+      query, kv, value, rope=rope, input_positions=jnp.arange(seq_len) * 2
+    )
+    self.assertEqual(out_scaled.shape, out_default.shape)
+    self.assertFalse(jnp.allclose(out_scaled, out_default, atol=1e-3))
+
+  def test_with_mha(self):
+    """RoPE integrates correctly as attention_fn in MultiHeadAttention."""
+    with jax.numpy_rank_promotion("raise"):
+      batch, seq_len, in_features = 2, 8, 64
+      num_heads = 4
+
+      rope = nnx.RoPE()
+      layer = nnx.MultiHeadAttention(
+        num_heads=num_heads,
+        in_features=in_features,
+        qkv_features=in_features,
+        attention_fn=functools.partial(
+          nnx.dot_product_attention_with_rope, rope=rope
+        ),
+        decode=False,
+        rngs=nnx.Rngs(0),
+      )
+
+      x = jax.random.normal(jax.random.key(1), (batch, seq_len, in_features))
+      out = layer(x)
+      self.assertEqual(out.shape, (batch, seq_len, in_features))
+
+  def test_different_theta(self):
+    """Different theta values produce different outputs."""
+    seq_len, head_dim = 16, 32
+    x = jax.random.normal(jax.random.key(0), (seq_len, head_dim))
+
+    rope_a = nnx.RoPE(theta=10000.0)
+    rope_b = nnx.RoPE(theta=500.0)
+
+    out_a = rope_a(x)
+    out_b = rope_b(x)
+    self.assertFalse(jnp.allclose(out_a, out_b, atol=1e-3))
+
+  def test_relative_position_invariance(self):
+    """Dot product of RoPE-rotated vectors depends only on relative position.
+
+    For any offset d, <RoPE(q, pos=i), RoPE(k, pos=j)> should equal
+    <RoPE(q, pos=i+d), RoPE(k, pos=j+d)>.
+    """
+    head_dim = 64
+    max_len = 128
+    rope = nnx.RoPE()
+
+    k1, k2 = jax.random.split(jax.random.key(7))
+    q_vec = jax.random.normal(k1, (head_dim,))
+    k_vec = jax.random.normal(k2, (head_dim,))
+
+    # Place q at position i and k at position j, then shift both by d.
+    i, j = 5, 12
+    d = 37
+
+    def rope_at(vec, pos):
+      # Build a dummy sequence long enough, apply RoPE, extract one position.
+      seq = jnp.zeros((pos + 1, head_dim)).at[pos].set(vec)
+      return rope(seq)[pos]
+
+    q_rot = rope_at(q_vec, i)
+    k_rot = rope_at(k_vec, j)
+    dot_original = jnp.dot(q_rot, k_rot)
+
+    q_rot_shifted = rope_at(q_vec, i + d)
+    k_rot_shifted = rope_at(k_vec, j + d)
+    dot_shifted = jnp.dot(q_rot_shifted, k_rot_shifted)
+
+    np.testing.assert_allclose(dot_original, dot_shifted, atol=1e-5)
+
+
 if __name__ == '__main__':
   absltest.main()
-
-

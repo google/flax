@@ -202,6 +202,55 @@ class TestJIT(parameterized.TestCase):
     y = m(jnp.ones((1, 2)))
     assert n == 1
 
+  @parameterized.parameters(
+      (True, True),
+      (True, False),
+      (False, False),
+  )
+  def test_jit_inline(self, graph_mode, graph_updates):
+    def get_mlir(inline_mode):
+      class Block(nnx.Module):
+        def __init__(self, *, rngs: nnx.Rngs):
+          self.linear = nnx.Linear(4, 4, rngs=rngs)
+
+        @nnx.jit(
+            inline=inline_mode, graph=graph_mode, graph_updates=graph_updates
+        )
+        def __call__(self, x: jax.Array, rng: jax.Array) -> jax.Array:
+          return self.linear(x) * jax.random.bernoulli(rng, 0.5, x.shape)
+
+      blocks = [Block(rngs=nnx.Rngs(i)) for i in range(3)]
+      x = jnp.ones((2, 4))
+
+      @nnx.jit(graph=graph_mode, graph_updates=graph_updates)
+      def forward(blocks, x, rng):
+        for i, block in enumerate(blocks):
+          x = block(x, jax.random.fold_in(rng, i))
+        return x
+
+      return forward.lower(blocks, x, jax.random.key(0)).as_text()
+
+    self.assertNotIn('func.func private @__call__', get_mlir(True))
+    self.assertEqual(get_mlir(False).count('func.func private @__call__'), 1)
+    if hasattr(jax, 'Inline'):
+      mlir_late = get_mlir(jax.Inline.XLA_LATE)
+      self.assertEqual(mlir_late.count('func.func private @__call__'), 1)
+      self.assertEqual(mlir_late.count('inlineable = "xla_late"'), 3)
+
+      if not (graph_mode and graph_updates):
+        m = nnx.Linear(4, 4, rngs=nnx.Rngs(0))
+        step = nnx.jit_partial(
+            lambda m, x: m(x),
+            m,
+            inline=jax.Inline.XLA_LATE,
+            graph=graph_mode,
+            graph_updates=graph_updates,
+        )
+        outer_mlir = (
+            jax.jit(step).lower(jnp.ones((2, 4))).as_text()
+        )
+        self.assertIn('inlineable = "xla_late"', outer_mlir)
+
   def test_graph_updates_unflatten(self):
     n = 0
 
@@ -1239,7 +1288,7 @@ class TestEvalShape(parameterized.TestCase):
     self.assertIsInstance(abs_model.kernel.get_value(), jax.ShapeDtypeStruct)
 
   def test_eval_shape_mutable_array(self):
-    with nnx.var_defaults(hijax=True):
+    with nnx.var_defaults(ref=True):
       abs_model = nnx.eval_shape(lambda: nnx.Linear(1, 2, rngs=nnx.Rngs(0)), graph=True, graph_updates=True)
     self.assertIsInstance(abs_model, nnx.Linear)
     self.assertIsInstance(abs_model.kernel.get_value(), jax.ShapeDtypeStruct)
@@ -7120,6 +7169,73 @@ class TestCond(parameterized.TestCase):
 
     with self.assertRaises(ValueError):
       nnx.cond(True, true_fn, false_fn, m, graph=False)
+
+  def test_get_simple_cond_fn_reuses_wrapper(self):
+    from flax.nnx.transforms import transforms as nnx_transforms
+
+    def f(x):
+      return x
+
+    w1 = nnx_transforms._get_simple_cond_fn(f, True)
+    self.assertIs(w1, nnx_transforms._get_simple_cond_fn(f, True))
+    self.assertIsNot(w1, nnx_transforms._get_simple_cond_fn(f, False))
+    self.assertIsNot(w1, nnx_transforms._get_simple_cond_fn(lambda x: x, True))
+
+  def test_get_simple_cond_fn_non_weakref_fallback(self):
+    from flax.nnx.transforms import transforms as nnx_transforms
+
+    class Slotted:
+      __slots__ = ()
+
+      def __call__(self, x):
+        return x
+
+    f = Slotted()
+    w1 = nnx_transforms._get_simple_cond_fn(f, True)
+    w2 = nnx_transforms._get_simple_cond_fn(f, True)
+    self.assertIsNot(w1, w2)
+
+  @parameterized.parameters('cond', 'switch', 'while_loop', 'fori_loop')
+  def test_control_flow_reuses_branch_wrappers(self, control_flow):
+    trace_count = 0
+
+    def branch(*args):
+      nonlocal trace_count
+      trace_count += 1
+      return jnp.logical_not(args[-1])
+
+    init_value = jnp.array(False)
+    expected_trace_count = 1
+    if control_flow == 'while_loop':
+      expected_trace_count = 2
+
+    for _ in range(2):
+      if control_flow == 'cond':
+        nnx.cond(
+          jnp.array(True), branch, branch, init_value,
+          graph=False, graph_updates=False,
+        )
+
+      elif control_flow == 'switch':
+        nnx.switch(
+          jnp.array(0), (branch, branch), init_value,
+          graph=False, graph_updates=False,
+        )
+
+      elif control_flow == 'while_loop':
+        nnx.while_loop(
+          branch, branch, init_value, graph=False, graph_updates=False
+        )
+
+      elif control_flow == 'fori_loop':
+        nnx.fori_loop(
+          0, 2, branch, init_value, graph=False, graph_updates=False
+        )
+
+      else:
+        raise AssertionError(f'Unknown control flow: {control_flow}')
+      self.assertEqual(trace_count, expected_trace_count)
+
 
 class TestSwitch(parameterized.TestCase):
   @parameterized.parameters(

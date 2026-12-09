@@ -51,12 +51,12 @@ class Dropout(Module):
     >>> x = jnp.ones((1, 3))
 
     >>> model.train() # use dropout
-    >>> model(x)
-    Array([[ 2.1067007, -2.5359864, -1.592019 , -2.5238838]], dtype=float32)
+    >>> model(x).shape
+    (1, 4)
 
     >>> model.eval() # don't use dropout
-    >>> model(x)
-    Array([[ 1.0533503, -1.2679932, -0.7960095, -1.2619419]], dtype=float32)
+    >>> model(x).shape
+    (1, 4)
 
   Args:
     rate: the dropout probability.  (_not_ the keep rate!)

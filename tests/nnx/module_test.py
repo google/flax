@@ -183,6 +183,71 @@ class PytreeTest(absltest.TestCase):
     ):
       foo = Foo()
 
+  def test_property_setter(self):
+    class Foo(nnx.Pytree):
+
+      def __init__(self):
+        self.x = jnp.zeros(5)
+
+      @property
+      def value(self) -> jax.Array:
+        return self.x
+
+      @value.setter
+      def value(self, value) -> None:
+        self.x = value
+
+    foo = Foo()
+    self.assertNotIn('value', foo._pytree__nodes)
+    self.assertIn('x', foo._pytree__nodes)
+    foo.value = jnp.zeros(3)
+    self.assertNotIn('value', foo._pytree__nodes)
+    self.assertIn('x', foo._pytree__nodes)
+    np.testing.assert_array_equal(foo.x, jnp.zeros(3))
+
+  def test_property_readonly_raises(self):
+    class Foo(nnx.Pytree):
+
+      def __init__(self):
+        self.x = jnp.zeros(5)
+
+      @property
+      def value(self) -> jax.Array:
+        return self.x
+
+    foo = Foo()
+    with self.assertRaises(AttributeError):
+      foo.value = jnp.zeros(3)
+
+  def test_custom_data_descriptor(self):
+    class Descriptor:
+
+      def __init__(self, name):
+        self.name = name
+
+      def __get__(self, instance, owner):
+        if instance is None:
+          return self
+        return getattr(instance, self.name)
+
+      def __set__(self, instance, value):
+        setattr(instance, self.name, value)
+
+    class Foo(nnx.Pytree):
+      val = Descriptor('_val')
+
+      def __init__(self, val):
+        self.val = val
+
+    foo = Foo(10)
+    self.assertNotIn('val', foo._pytree__nodes)
+    self.assertIn('_val', foo._pytree__nodes)
+    self.assertEqual(foo.val, 10)
+    foo.val = 20
+    self.assertNotIn('val', foo._pytree__nodes)
+    self.assertEqual(foo.val, 20)
+
+
 class TestCapture(parameterized.TestCase):
 
   def test_vmap(self):
@@ -372,6 +437,109 @@ class TestCapture(parameterized.TestCase):
     self.assertIn('intermediate', intms)
     np.testing.assert_allclose(intms['__call__'][0], y)
     np.testing.assert_allclose(jnp.sin(intms['intermediate'][0]), y)
+
+  def test_sow_capture_noop(self):
+    class Foo(nnx.Module):
+      def __call__(self, x, capture_noop=None):
+        self.sow(nnx.Intermediate, 'y', x + 1, capture_noop=capture_noop)
+        return x
+
+    m = Foo()
+    m(2, capture_noop=True)
+    self.assertFalse(hasattr(m, 'y'))
+
+    _, intms = nnx.capture(m, nnx.Intermediate)(2, capture_noop=True)
+    self.assertEqual(intms['y'].get_value(), (3,))
+    self.assertFalse(hasattr(m, 'y'))
+
+  def test_sow_capture_noop_config_flag(self):
+    class Foo(nnx.Module):
+      def __call__(self, x, capture_noop=None):
+        self.sow(nnx.Intermediate, 'y', x + 1, capture_noop=capture_noop)
+        return x
+
+    old_val = flax.config._read('nnx_sow_capture_noop')
+    try:
+      flax.config.update('nnx_sow_capture_noop', True)
+      m = Foo()
+      m(2)
+      self.assertFalse(hasattr(m, 'y'))
+
+      _, intms = nnx.capture(m, nnx.Intermediate)(2)
+      self.assertEqual(intms['y'].get_value(), (3,))
+      self.assertFalse(hasattr(m, 'y'))
+
+      m(2, capture_noop=False)
+      self.assertTrue(hasattr(m, 'y'))
+      self.assertEqual(m.y.get_value(), (3,))
+    finally:
+      flax.config.update('nnx_sow_capture_noop', old_val)
+
+  def test_scan_with_nnx_list(self):
+    class Model(nnx.Module):
+      def __init__(self, rngs: nnx.Rngs):
+        self.layers = nnx.List([nnx.Linear(4, 4, rngs=rngs) for _ in range(2)])
+
+      def __call__(self, x):
+        for layer in self.layers:
+          x = layer(x)
+        self.sow(nnx.Intermediate, 'out', x)
+        return x
+
+    def rollout(model, x):
+      state_axes = nnx.StateAxes({nnx.Intermediate: 0, ...: nnx.Carry})
+      return nnx.scan(
+        lambda m, x: m(x), in_axes=(state_axes, nnx.Carry), out_axes=nnx.Carry, length=3
+      )(model, x)
+
+    x = jnp.ones(4)
+    model = Model(nnx.Rngs(0))
+    out, interms = nnx.capture(rollout, nnx.Intermediate)(model, x)
+    self.assertEqual(out.shape, (4,))
+    self.assertIn('out', interms)
+    self.assertEqual(interms['out'][0].shape, (3, 4))
+
+  def test_perturb_capture_noop(self):
+    class Foo(nnx.Module):
+      def __call__(self, x, capture_noop=None):
+        x = self.perturb('grad_of_x', x, capture_noop=capture_noop)
+        return 3 * x
+
+    m = Foo()
+    y = m(2.0, capture_noop=True)
+    self.assertEqual(y, 6.0)
+    self.assertFalse(hasattr(m, 'grad_of_x'))
+
+    y, perturbations = nnx.capture(m, nnx.Perturbation)(2.0, capture_noop=True)
+    self.assertEqual(y, 6.0)
+    self.assertEqual(perturbations['grad_of_x'].get_value(), 0.0)
+    self.assertFalse(hasattr(m, 'grad_of_x'))
+
+  def test_perturb_capture_noop_config_flag(self):
+    class Foo(nnx.Module):
+      def __call__(self, x, capture_noop=None):
+        x = self.perturb('grad_of_x', x, capture_noop=capture_noop)
+        return 3 * x
+
+    old_val = flax.config._read('nnx_sow_capture_noop')
+    try:
+      flax.config.update('nnx_sow_capture_noop', True)
+      m = Foo()
+      y = m(2.0)
+      self.assertEqual(y, 6.0)
+      self.assertFalse(hasattr(m, 'grad_of_x'))
+
+      y, perturbations = nnx.capture(m, nnx.Perturbation)(2.0)
+      self.assertEqual(y, 6.0)
+      self.assertEqual(perturbations['grad_of_x'].get_value(), 0.0)
+      self.assertFalse(hasattr(m, 'grad_of_x'))
+
+      y = m(2.0, capture_noop=False)
+      self.assertEqual(y, 6.0)
+      self.assertTrue(hasattr(m, 'grad_of_x'))
+      self.assertEqual(m.grad_of_x.get_value(), 0.0)
+    finally:
+      flax.config.update('nnx_sow_capture_noop', old_val)
 
 class SowMod(nnx.Module):
     def __init__(self, rngs: nnx.Rngs):
@@ -573,6 +741,33 @@ class TestModule(parameterized.TestCase):
     assert m.a[1].get_value() == m2.a[1].get_value()
     assert m.b.c.get_value() == m2.b.c.get_value()
     assert m.b.d.get_value() == m2.b.d.get_value()
+
+  def test_clone_arrays_distinct_buffers(self):
+    m = nnx.Linear(in_features=4, out_features=2, rngs=nnx.Rngs(0))
+
+    shared = nnx.clone(m)
+    distinct = nnx.clone(m, arrays=True)
+
+    # Default: buffers shared with the original.
+    assert m.kernel[...] is shared.kernel[...]
+    assert m.kernel[...] is not distinct.kernel[...]
+    # Values still match.
+    np.testing.assert_array_equal(m.kernel[...], distinct.kernel[...])
+
+  def test_clone_arrays_donate_argnums(self):
+    class TestModule(nnx.Module):
+      def __init__(self, rngs):
+        self.linear = nnx.Linear(in_features=4, out_features=2, rngs=rngs)
+        self.linear_copy = nnx.clone(self.linear, arrays=True)
+
+    m = TestModule(nnx.Rngs(0))
+
+    def update(state):
+      return jax.tree.map(lambda x: x + 0.01, state)
+
+    update_donate = jax.jit(update, donate_argnums=(0,))
+    state = update_donate(nnx.state(m))
+    assert state is not None
 
   def test_sow_existing_non_variable_field(self):
     class Foo(nnx.Module):

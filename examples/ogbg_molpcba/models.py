@@ -26,9 +26,9 @@ def add_graphs_tuples(
 ) -> jraph.GraphsTuple:
   """Adds the nodes, edges and global features from other_graphs to graphs."""
   return graphs._replace(
-      nodes=graphs.nodes + other_graphs.nodes,
-      edges=graphs.edges + other_graphs.edges,
-      globals=graphs.globals + other_graphs.globals,
+      nodes=graphs.nodes + other_graphs.nodes,  # pyrefly: ignore[unsupported-operation]
+      edges=graphs.edges + other_graphs.edges,  # pyrefly: ignore[unsupported-operation]
+      globals=graphs.globals + other_graphs.globals,  # pyrefly: ignore[unsupported-operation]
   )
 
 
@@ -105,9 +105,9 @@ class GraphNet(nn.Module):
       )
 
       graph_net = jraph.GraphNetwork(
-          update_node_fn=update_node_fn,
-          update_edge_fn=update_edge_fn,
-          update_global_fn=update_global_fn,
+          update_node_fn=update_node_fn,  # pyrefly: ignore[bad-argument-type]
+          update_edge_fn=update_edge_fn,  # pyrefly: ignore[bad-argument-type]
+          update_global_fn=update_global_fn,  # pyrefly: ignore[bad-argument-type]
       )
 
       if self.skip_connections:
@@ -146,15 +146,15 @@ class GraphConvNet(nn.Module):
   layer_norm: bool = True
   deterministic: bool = True
   pooling_fn: Callable[
-      [jnp.ndarray, jnp.ndarray, jnp.ndarray],  # pytype: disable=annotation-type-mismatch  # jax-ndarray
+      [jnp.ndarray, jnp.ndarray, jnp.ndarray],
       jnp.ndarray,
-  ] = jraph.segment_mean
+  ] = jraph.segment_mean  # pyrefly: ignore[bad-assignment]
 
   def pool(self, graphs: jraph.GraphsTuple) -> jraph.GraphsTuple:
     """Pooling operation, taken from Jraph."""
 
     # Equivalent to jnp.sum(n_node), but JIT-able.
-    sum_n_node = graphs.nodes.shape[0]  # pytype: disable=attribute-error  # jax-ndarray
+    sum_n_node = graphs.nodes.shape[0]  # pyrefly: ignore[missing-attribute]
     # To aggregate nodes from each graph to global features,
     # we first construct tensors that map the node to the corresponding graph.
     # Example: if you have `n_node=[1,2]`, we construct the tensor [0, 1, 1].
@@ -166,7 +166,7 @@ class GraphConvNet(nn.Module):
         total_repeat_length=sum_n_node,
     )
     # We use the aggregation function to pool the nodes per graph.
-    pooled = self.pooling_fn(graphs.nodes, node_graph_indices, n_graph)  # pytype: disable=wrong-arg-types  # jax-ndarray
+    pooled = self.pooling_fn(graphs.nodes, node_graph_indices, n_graph)  # pyrefly: ignore[bad-argument-type]
     return graphs._replace(globals=pooled)
 
   @nn.compact
@@ -186,7 +186,7 @@ class GraphConvNet(nn.Module):
           )
       )
       graph_conv = jraph.GraphConvolution(
-          update_node_fn=update_node_fn, add_self_edges=True
+          update_node_fn=update_node_fn, add_self_edges=True  # pyrefly: ignore[bad-argument-type]
       )
 
       if self.skip_connections:

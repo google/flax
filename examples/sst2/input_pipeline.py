@@ -197,7 +197,7 @@ class TextDataset:
 
     # Convert the sentences to sequences of token IDs and compute length.
     if tokenizer is None:
-       tokenizer = text.WhitespaceTokenizer()
+       tokenizer = text.WhitespaceTokenizer()  # pyrefly: ignore[unknown-name]
     self.tokenizer = tokenizer
     self.tf_vocab = vocab_to_hashtable(self.vocab, unk_idx=self.vocab.unk_idx)
     self.examples = self.dataset.map(
@@ -246,7 +246,7 @@ class TextDataset:
       dataset = dataset.shuffle(
           buffer_size, seed=shuffle_seed, reshuffle_each_iteration=True
       )
-    padded_shapes = {k: v for k, v in self.padded_shapes.items()}
+    padded_shapes = {**self.padded_shapes}
     if fixed_pad_length is not None:
       padded_shapes['token_ids'] = fixed_pad_length
     return dataset.padded_batch(

@@ -934,6 +934,7 @@ def jit(
   device=None,
   backend: str | None = None,
   methods=None,
+  inline: bool | jax.Inline = False,
 ) -> Target:
   """Lifted version of ``jax.jit``.
 
@@ -975,6 +976,9 @@ def jit(
     backend: a string representing the XLA backend: ``'cpu'``, ``'gpu'``, or
       ``'tpu'``.
     methods: If ``target`` is a ``Module``, the methods of ``Module`` to jit.
+    inline: Specify whether this function should be inlined into enclosing
+      jaxprs or lowered subcomputations (accepts a boolean or ``jax.Inline``).
+      Defaults to ``False``.
 
   Returns:
     A wrapped version of target, set up for just-in-time compilation.
@@ -990,6 +994,7 @@ def jit(
       donate_argnums=donate_argnums,
       device=device,
       backend=backend,
+      inline=inline,
       methods=methods,
   )
 
@@ -2113,7 +2118,7 @@ def named_call(class_fn, force=True):
   # We use JAX's dynamic name-stack named_call. No transform boundary needed!
   @functools.wraps(class_fn)
   def wrapped_fn(self, *args, **kwargs):
-    if (not force and not linen_module._use_named_call) or self._state.in_setup:  # pylint: disable=protected-access  # pylint: disable=protected-access
+    if (not force and not linen_module._use_named_call.get()) or self._state.in_setup:  # pylint: disable=protected-access  # pylint: disable=protected-access
       return class_fn(self, *args, **kwargs)
     full_name = _derive_profiling_name(self, class_fn)
     return jax.named_call(class_fn, name=full_name)(self, *args, **kwargs)

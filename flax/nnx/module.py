@@ -20,6 +20,7 @@ import typing as tp
 import jax
 import jax.numpy as jnp
 
+from flax import config
 from flax.nnx import (
   filterlib,
   graphlib,
@@ -89,6 +90,7 @@ class Module(Pytree, metaclass=ModuleMeta):
       value: A,
       reduce_fn: tp.Callable[[B, A], B] = tuple_reduce,
       init_fn: tp.Callable[[], B] = tuple_init,  # type: ignore
+      capture_noop: bool | None = None,
   ) -> bool:
     """Store intermediate values during module execution for later extraction.
 
@@ -143,7 +145,15 @@ class Module(Pytree, metaclass=ModuleMeta):
         to a tuple.
       init_fn: Function providing initial value for first ``reduce_fn`` call.
         Default is an empty tuple.
+      capture_noop: If True, this call becomes a no-op if we're not in a
+        ``nnx.capture`` context. If False, calls to ``sow`` outside of a capture
+        context will set the corresponding module attribute. This behavior is
+        deprecated, but still supported for now for backwards compatibility. If
+        None, uses the ``nnx_sow_capture_noop`` config value.
     """
+    if capture_noop is None:
+      capture_noop = config.nnx_sow_capture_noop
+
     if isinstance(variable_type, str):
       variable_type = variableslib.variable_type_from_name(
           variable_type, allow_register=True
@@ -153,12 +163,14 @@ class Module(Pytree, metaclass=ModuleMeta):
       for var in self.__captures__:
         if type(var) == variable_type:
           if name in var:
-            var[name] = reduce_fn(var[name], value)
+            var[name] = reduce_fn(tp.cast(B, var[name]), value)
           else:
             var[name] = reduce_fn(init_fn(), value)
           return True
       else:
         return False
+    elif capture_noop:
+      return False
     elif hasattr(self, name):
         variable = getattr(self, name)
         if not isinstance(variable, variableslib.Variable):
@@ -190,6 +202,7 @@ class Module(Pytree, metaclass=ModuleMeta):
       variable_type: (
           str | type[variableslib.Variable[tp.Any]]
       ) = variableslib.Perturbation,
+      capture_noop: bool | None = None,
   ):
     """Extract gradients of intermediate values during training.
 
@@ -240,7 +253,15 @@ class Module(Pytree, metaclass=ModuleMeta):
         the returned value (not the original) for gradient capturing to work.
       variable_type: The :class:`Variable` type for the stored perturbation.
         Default is :class:`nnx.Perturbation`.
+      capture_noop: If True, this call becomes a no-op if we're not in a
+        ``nnx.capture`` context. If False, calls to ``perturb`` outside of a
+        capture context will set the corresponding module attribute. This
+        behavior is deprecated, but still supported for now for backwards
+        compatibility. If None, uses the ``nnx_sow_capture_noop`` config value.
     """
+    if capture_noop is None:
+      capture_noop = config.nnx_sow_capture_noop
+
     if isinstance(variable_type, str):
       variable_type = variableslib.variable_type_from_name(
           variable_type, allow_register=True
@@ -256,6 +277,8 @@ class Module(Pytree, metaclass=ModuleMeta):
           return old_value + value
       else:
         return value
+    elif capture_noop:
+      return value
     elif hasattr(self, name):
       var = getattr(self, name)
       if not isinstance(var, variable_type):
@@ -267,12 +290,13 @@ class Module(Pytree, metaclass=ModuleMeta):
     else:
       old_value = jax.tree.map(jnp.zeros_like, value)
       setattr(self, name, variable_type(old_value))
-    warnings.warn("""
-      Using 'Module.perturb()' outside of 'nnx.capture()' is deprecated; see
-      https://flax.readthedocs.io/en/latest/guides/extracting_intermediates.html for more information.
-      """,
-      DeprecationWarning,
-      stacklevel=2)
+    warnings.warn(
+        """Using 'Module.perturb()' outside of 'nnx.capture()' is deprecated; see
+        https://flax.readthedocs.io/en/latest/guides/extracting_intermediates.html for more information.
+        """,
+        DeprecationWarning,
+        stacklevel=2,
+    )
     return old_value + value
 
   def iter_modules(self) -> tp.Iterator[tuple[PathParts, Module]]:
@@ -658,7 +682,7 @@ def view_info(node: Module, /, *, only: filterlib.Filter = ..., graph: bool | No
       the overhead of the graph protocol.
   """
   predicate = filterlib.to_predicate(only)
-  classes: set[Module] = set()
+  classes: set[type[tp.Any]] = set()
 
   def _set_mode_info_fn(path, node):
     if hasattr(node, 'set_view') and predicate(path, node):
@@ -786,10 +810,12 @@ def capture(
   method_outputs: tp.Optional[type[variableslib.Variable]] = None
 ) -> tp.Callable[[tp.Callable[P, R]], tp.Callable[P, tuple[R, State]]]: ...
 
-def capture(fn: tp.Callable[P, R] | type[variableslib.Variable], *var_types: type[variableslib.Variable],
-  init : tp.Optional[State] = None,
-  method_outputs : tp.Optional[type[variableslib.Variable]] = None
-) -> tp.Callable[P, tuple[R, State]] | tp.Callable[[tp.Callable[P, R]], tp.Callable[P, tuple[R, State]]]:
+def capture(
+    fn: tp.Any,
+    *var_types: type[variableslib.Variable],
+    init: tp.Optional[State] = None,
+    method_outputs: tp.Optional[type[variableslib.Variable]] = None,
+) -> tp.Any:
     """Wraps a function to capture intermediate values from a module during execution.
 
     This function wraps a `Callable`, executing it while collecting intermediate values that were stored using
@@ -802,7 +828,7 @@ def capture(fn: tp.Callable[P, R] | type[variableslib.Variable], *var_types: typ
 
     Args:
       fn: The `Callable` to wrap.
-      var_types: Variable types to capture. If None, defaults to [].
+      *var_types: Variable types to capture. If None, defaults to [].
       init: MutableMapping used to initialize perturbation values. This is useful for gradient extraction.
       method_outputs: If provided, automatically sows the output of each method
         in the module and its submodules using this variable type.
@@ -855,6 +881,8 @@ def capture(fn: tp.Callable[P, R] | type[variableslib.Variable], *var_types: typ
       grads, sowed = nnx.grad(loss, has_aux=True)(model, perturbations, x)
     """
 
+    from flax.nnx.helpers import List
+
     # Handle partial evaluation when first arg is a Variable type
     if isinstance(fn, type) and issubclass(fn, variableslib.Variable):
       # Partial application: return a function that waits for the actual fn
@@ -882,6 +910,8 @@ def capture(fn: tp.Callable[P, R] | type[variableslib.Variable], *var_types: typ
 
       # Initialize __captures__ as a tuple of Variables (one per type)
       for path, m in iter_modules(module):
+        if isinstance(m, List):
+          continue
         # Create initial dicts for each variable type
         initial_dicts = {}
         for var_type in var_types:
@@ -902,6 +932,8 @@ def capture(fn: tp.Callable[P, R] | type[variableslib.Variable], *var_types: typ
       # Wrap methods with capturing if required
       if method_outputs:
         for _, m in iter_modules(module):
+          if isinstance(m, List):
+            continue
           _add_capturing(type(m), method_outputs)
 
       try:
@@ -910,6 +942,8 @@ def capture(fn: tp.Callable[P, R] | type[variableslib.Variable], *var_types: typ
 
         # Undo method sowing modification
         for _, m in iter_modules(module):
+          if isinstance(m, List):
+            continue
           _remove_capturing(type(m))
 
       # Extract intermediates manually from __captures__

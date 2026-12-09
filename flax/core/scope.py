@@ -424,6 +424,7 @@ class Scope:
   """
 
   reservations: dict[str, set[str | None]]
+  _submodule_adoption_cache: Any
 
   def __init__(
     self,
@@ -462,7 +463,7 @@ class Scope:
     self._root = parent.root if parent else None
     self.trace_level = tracers.current_trace()
 
-    self.rng_counters = {key: 0 for key in self.rngs}
+    self.rng_counters: dict[Any, Any] = {key: 0 for key in self.rngs}
     self.reservations = collections.defaultdict(set)
 
     self._invalid = False
@@ -558,6 +559,8 @@ class Scope:
     )
     if not rewind_rngs:
       scope.rng_counters = self.rng_counters
+    if self.parent is None and hasattr(self, '_submodule_adoption_cache'):
+      scope._submodule_adoption_cache = self._submodule_adoption_cache  # pylint: disable=protected-access
     return scope
 
   def name_reserved(self, name: str, col: str | None = None) -> bool:
@@ -634,10 +637,10 @@ class Scope:
     rngs = {key: LazyRng.create(rng, name) for key, rng in self.rngs.items()}
     rng_key = (child_rng_token, name)
     if rng_key in self.rng_counters:
-      rng_counters = self.rng_counters.get(rng_key)  # type: ignore
+      rng_counters = self.rng_counters[rng_key]
     else:
       rng_counters = {key: 0 for key in rngs}
-      self.rng_counters[rng_key] = rng_counters  # type: ignore
+      self.rng_counters[rng_key] = rng_counters
     scope = Scope(
       {},
       name=name,
@@ -1144,6 +1147,10 @@ def lazy_init(
   Similar to ``init`` except that the init function now accepts
   ``jax.ShapeDtypeStruct`` instances for arguments that do not
   affect the variable initialization (typically this is all the input data).
+  Each ``ShapeDtypeStruct`` is replaced with an all-zeros array of the
+  corresponding shape and dtype before initialization runs, so a variable
+  whose initialization does depend on the value of such an argument is
+  silently initialized as if that argument were all zeros.
 
   Example::
 

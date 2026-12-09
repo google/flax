@@ -17,6 +17,7 @@ from collections import deque
 import dataclasses
 import functools
 import typing as tp
+import weakref
 
 
 from flax import struct
@@ -30,6 +31,7 @@ from flax.nnx.statelib import State
 from flax.nnx.transforms.transforms import (
   resolve_kwargs,
   _resolve_bound_callable,
+  _get_cached_wrapper,
   _raise_bound_method_error,
 )
 from flax.typing import Leaf, Missing, PytreeDeque
@@ -174,13 +176,19 @@ class StateAxes(extract.PrefixMapping, tp.Mapping):
     if isinstance(filter_axes, statelib.State):
       filter_axes = statelib.create_path_filters(filter_axes)  # type: ignore
 
-    iterable = tuple(
-        filter_axes.items()
-        if isinstance(filter_axes, tp.Mapping)
-        else filter_axes
+    if isinstance(filter_axes, tp.Mapping):
+      mapping = tp.cast(
+          tp.Mapping[filterlib.Filter, Index | type[Carry] | None], filter_axes
+      )
+      iterable = tuple(mapping.items())
+    else:
+      iterable = tuple(filter_axes)
+    self._filters: tuple[filterlib.Filter, ...] = tuple(
+        filter for filter, _ in iterable
     )
-    self._filters = tuple(filter for filter, _ in iterable)
-    self._axes = tuple(axis for _, axis in iterable)
+    self._axes: tuple[Index | type[Carry] | None, ...] = tuple(
+        axis for _, axis in iterable
+    )
 
   @property
   def filters(self) -> tuple[filterlib.Filter, ...]:
@@ -1911,6 +1919,14 @@ class SimpleWhileLoopCondFn:
     return self.f(val)
 
 
+_SIMPLE_WHILE_LOOP_BODY_FN_CACHE: weakref.WeakKeyDictionary = (
+  weakref.WeakKeyDictionary()
+)
+_SIMPLE_WHILE_LOOP_COND_FN_CACHE: weakref.WeakKeyDictionary = (
+  weakref.WeakKeyDictionary()
+)
+
+
 @dataclasses.dataclass(eq=False)
 class WhileLoopCondFn:
   f: tp.Callable[..., tp.Any]
@@ -2050,8 +2066,18 @@ def while_loop(cond_fun: tp.Callable[[T], tp.Any],
   if graph_updates is None:
     graph_updates = graphlib.set_graph_updates.current_value()
   if not graph or not graph_updates:
-    simple_body_fn = SimpleWhileLoopBodyFn(body_fun, graph=graph)
-    simple_cond_fn = SimpleWhileLoopCondFn(cond_fun, graph=graph)
+    simple_body_fn = _get_cached_wrapper(
+      _SIMPLE_WHILE_LOOP_BODY_FN_CACHE,
+      SimpleWhileLoopBodyFn,
+      body_fun,
+      graph,
+    )
+    simple_cond_fn = _get_cached_wrapper(
+      _SIMPLE_WHILE_LOOP_COND_FN_CACHE,
+      SimpleWhileLoopCondFn,
+      cond_fun,
+      graph,
+    )
 
     if graph:
       init_val = extract.to_tree2(init_val)
@@ -2092,6 +2118,11 @@ class SimpleForiLoopBodyFn:
       out = extract.to_tree2(out)
     extract.check_same_variables(val_in, out, 'fori_loop')
     return out
+
+
+_SIMPLE_FORI_LOOP_BODY_FN_CACHE: weakref.WeakKeyDictionary = (
+  weakref.WeakKeyDictionary()
+)
 
 
 @dataclasses.dataclass(eq=False)
@@ -2166,7 +2197,12 @@ def fori_loop(lower: int, upper: int,
   if graph_updates is None:
     graph_updates = graphlib.set_graph_updates.current_value()
   if not graph or not graph_updates:
-    simple_body_fn = SimpleForiLoopBodyFn(body_fun, graph=graph)
+    simple_body_fn = _get_cached_wrapper(
+      _SIMPLE_FORI_LOOP_BODY_FN_CACHE,
+      SimpleForiLoopBodyFn,
+      body_fun,
+      graph,
+    )
 
     if graph:
       init_val = extract.to_tree2(init_val)

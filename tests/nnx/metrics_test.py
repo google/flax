@@ -167,6 +167,24 @@ class TestMetrics(parameterized.TestCase):
     np.testing.assert_allclose(values['accuracy'], 0.8)
     self.assertEqual(list(values), ['loss', 'accuracy'])
 
+  def test_multimetric_unknown_mask_key(self):
+    metrics = nnx.MultiMetric(
+        accuracy=nnx.metrics.Accuracy(), loss=nnx.metrics.Average()
+    )
+    logits = jnp.array([[-1.0, 1.0], [1.0, -1.0]])
+    labels = jnp.array([1, 1])
+    batch_loss = jnp.array([1.0, 2.0])
+    with self.assertRaisesRegex(ValueError, "'acuracy'"):
+      metrics.update(
+          logits=logits,
+          labels=labels,
+          values=batch_loss,
+          mask={'acuracy': labels > 0},
+      )
+    # the failed update must not have modified any metric
+    self.assertTrue(jnp.isnan(metrics.compute()['accuracy']))
+    self.assertTrue(jnp.isnan(metrics.compute()['loss']))
+
   @parameterized.product(with_mask=[True, False])
   def test_multimetric_with_custom_metric(self, with_mask):
     class CustomAccuracy(nnx.metrics.Accuracy):
@@ -264,6 +282,29 @@ class TestMetrics(parameterized.TestCase):
         else sum(v.sum() for v in list_values)
       )
     )
+
+  def test_average_mask_skips_nonfinite(self):
+    # a padded position can hold nan or inf (e.g. a loss over -inf logits);
+    # the mask must keep it out of the total
+    average = nnx.metrics.Average()
+    values = jnp.array([[1.0, 2.0, jnp.nan], [3.0, jnp.inf, 6.0]])
+    average.update(values=values, mask=jnp.array([[1, 1, 0], [1, 0, 1]]))
+    self.assertEqual(average.count, 4)
+    self.assertEqual(average.total, 12.0)
+    self.assertEqual(average.compute(), 3.0)
+
+  def test_vmap_reset_preserves_shape(self):
+    n = 3
+
+    @nnx.vmap(in_axes=0, out_axes=0)
+    def init_metrics(_):
+      return nnx.MultiMetric(loss=nnx.metrics.Average('loss'))
+
+    metrics = init_metrics(jnp.arange(n))
+    self.assertEqual(metrics.loss.total[...].shape, (n,))
+
+    metrics.reset()
+    self.assertEqual(metrics.loss.total[...].shape, (n,))
 
 
 if __name__ == '__main__':

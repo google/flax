@@ -85,7 +85,7 @@ class _SamplingState:
   """Internal sampling state."""
 
   # Decoding step.
-  decoding_step: jnp.int32
+  decoding_step: jnp.int32  # pyrefly: ignore[not-a-type]
 
   # Number of tokens in the prompt.
   num_input_tokens: jnp.ndarray  # [B]
@@ -492,7 +492,7 @@ class Sampler:
         top_p=top_p,
         seed=seed,
         dtype=dtype,
-        data_sharding=data_sharding,
+        data_sharding=data_sharding,  # pyrefly: ignore[bad-argument-type]
     )
 
     graphdef, state = nnx.split(self.transformer)
@@ -519,6 +519,7 @@ class Sampler:
       num_input_tokens = num_input_tokens[:num_inputs]
 
     logits_buffer = sampling_state.logits_buffer
+    assert logits_buffer is not None
     if not logits_buffer.is_fully_addressable:
       logits_buffer = process_allgather(logits_buffer, tiled=True)
     logits_buffer = np.asarray(logits_buffer)

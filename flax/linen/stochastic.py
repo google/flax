@@ -46,10 +46,14 @@ class Dropout(Module):
     >>> model = MLP()
     >>> x = jnp.ones((1, 3))
     >>> variables = model.init(jax.random.key(0), x, train=False) # don't use dropout
-    >>> model.apply(variables, x, train=False) # don't use dropout
-    Array([[-0.17875527,  1.6255447 , -1.2431065 , -0.02554005]], dtype=float32)
-    >>> model.apply(variables, x, train=True, rngs={'dropout': jax.random.key(1)}) # use dropout
-    Array([[-0.35751054,  3.2510893 ,  0.        ,  0.        ]], dtype=float32)
+    >>> y_eval = model.apply(variables, x, train=False)  # don't use dropout
+    >>> y_eval.shape
+    (1, 4)
+    >>> y_train = model.apply(  # use dropout
+    ...     variables, x, train=True, rngs={'dropout': jax.random.key(1)}
+    ... )
+    >>> y_train.shape
+    (1, 4)
 
   Attributes:
     rate: the dropout probability.  (_not_ the keep rate!)

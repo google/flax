@@ -12,11 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Global configuration flags for Flax."""
 
-import os
+"""Global configuration flags for Flax."""
 from contextlib import contextmanager
+import os
 from typing import Any, Generic, NoReturn, TypeVar, overload
+from typing import TYPE_CHECKING
 
 _T = TypeVar('_T')
 
@@ -30,8 +31,16 @@ class Config:
   flax_hijax_variable: bool
   nnx_graph_mode: bool
   nnx_graph_updates: bool
+  nnx_sow_capture_noop: bool
   # See https://google.github.io/pytype/faq.html.
   _HAS_DYNAMIC_ATTRIBUTES = True
+  if TYPE_CHECKING:
+
+    def __getattr__(self, name: str) -> Any:
+      ...
+
+    def __setattr__(self, name: str, value: Any) -> None:
+      ...
 
   def __init__(self):
     self._values = {}
@@ -309,5 +318,13 @@ nnx_graph_updates = bool_flag(
   help=(
       'Whether graph-mode uses dynamic (True) or simple (False) graph'
       ' traversal.'
+  ),
+)
+nnx_sow_capture_noop = bool_flag(
+  name='nnx_sow_capture_noop',
+  default=False,
+  help=(
+      'Whether `nnx.Module.sow` and `nnx.Module.perturb` are no-ops when called'
+      ' outside of `nnx.capture`.'
   ),
 )
