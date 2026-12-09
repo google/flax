@@ -53,6 +53,15 @@ class TestStochastic:
 
     assert n == 2
 
+  def test_dropout_invalid_rate(self):
+    x = jnp.ones((1, 10))
+    for rate in (-0.5, 1.5, 10, float('nan')):
+      m = nnx.Dropout(rate, deterministic=False, rngs=nnx.Rngs(dropout=0))
+      with pytest.raises(
+        ValueError, match=r'rate must be in the range \[0, 1\]'
+      ):
+        m(x)
+
   def test_dropout_rng_override(self):
     m1 = nnx.Dropout(rate=0.5, deterministic=False, rngs=nnx.Rngs(dropout=0))
     m2 = nnx.Dropout(rate=0.5, deterministic=False, rngs=nnx.Rngs(dropout=1))
