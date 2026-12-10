@@ -27,12 +27,11 @@ def supports_color() -> bool:
   """
   Returns True if the running system's terminal supports color, and False otherwise.
   """
-  try:
-    from IPython import get_ipython
-
-    ipython_available = get_ipython() is not None
-  except ImportError:
-    ipython_available = False
+  # Only check IPython if it has already been imported; importing it here
+  # would add significant startup overhead to every `flax.nnx` import.
+  ipython = sys.modules.get('IPython')
+  get_ipython = getattr(ipython, 'get_ipython', None)
+  ipython_available = get_ipython is not None and get_ipython() is not None
 
   supported_platform = sys.platform != 'win32' or 'ANSICON' in os.environ
   is_a_tty = hasattr(sys.stdout, 'isatty') and sys.stdout.isatty()

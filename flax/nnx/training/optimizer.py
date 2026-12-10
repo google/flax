@@ -18,12 +18,14 @@ import typing as tp
 
 import jax
 import jax.numpy as jnp
-import optax
 
 from flax import nnx
 from flax.nnx import filterlib
 from flax.nnx.pytreelib import Pytree
 from flax.nnx.variablelib import Param, Variable
+
+if tp.TYPE_CHECKING:
+  import optax  # pylint: disable=g-import-not-at-top
 
 M = tp.TypeVar('M')
 F = tp.TypeVar('F', bound=tp.Callable[..., tp.Any])
@@ -217,6 +219,8 @@ class Optimizer(tp.Generic[M], Pytree):
       The updates PyTree containing the parameter updates applied to the model.
       This matches the structure of the model parameters filtered by ``wrt``.
     """
+    import optax  # pylint: disable=g-import-not-at-top
+
     param_arrays = nnx.as_pure(nnx.state(model, self.wrt, graph=self.graph))
     grad_arrays = nnx.as_pure(nnx.state(grads, self.wrt, graph=self.graph))
     opt_state_arrays = nnx.as_pure(self.opt_state)
