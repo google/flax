@@ -17,6 +17,7 @@
 All Flax classes that carry state (e.g., Optimizer) can be turned into a
 state dict of numpy arrays for easy serialization.
 """
+import collections
 import enum
 import threading
 from contextlib import contextmanager
@@ -208,6 +209,11 @@ def _restore_namedtuple(xs, state_dict: dict[str, Any]):
 
 
 register_serialization_state(dict, _dict_state_dict, _restore_dict)
+register_serialization_state(
+  collections.OrderedDict,
+  _dict_state_dict,
+  lambda xs, states: collections.OrderedDict(_restore_dict(xs, states)),
+)
 register_serialization_state(list, _list_state_dict, _restore_list)
 register_serialization_state(
   tuple,
