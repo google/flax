@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import builtins
+import copy
 import dataclasses
 import functools
 from functools import partial
@@ -1812,6 +1813,11 @@ class Variable(tp.Generic[A], reprlib.Representable, metaclass=VariableMeta):
 
   def __jax_array__(self):
     return self.get_value()
+
+  def __deepcopy__(self, memo):
+    # Without this, __getattr__ forwards __deepcopy__ to the wrapped array and
+    # the copy comes back as a bare array with the Variable type and metadata lost.
+    return self.copy(copy.deepcopy(self.get_raw_value(), memo))
 
   # pickle support
   def __getstate__(self):
