@@ -19,6 +19,7 @@ import jax.numpy as jnp
 from absl.testing import absltest
 from absl.testing import parameterized
 import numpy as np
+import optax
 
 from flax import linen
 from flax import nnx
@@ -357,6 +358,68 @@ class TestLinenConsistency(parameterized.TestCase):
       6, num_groups=3, reduction_axes=-1, rngs=nnx.Rngs(0)
     )
     np.testing.assert_allclose(nnx_norm(x), linen_out, rtol=1e-6, atol=1e-6)
+
+  @parameterized.parameters(
+    (nnx.WeightNorm, linen.WeightNorm),
+    (nnx.SpectralNorm, linen.SpectralNorm),
+  )
+  def test_normalized_sgd_step(self, nnx_norm, linen_norm):
+    x = jnp.array([[1., 2.], [3., -1.]])
+    kernel = jnp.array([[3., 1.], [4., -2.]])
+    rngs = nnx.Rngs(0)
+    dense = nnx.Linear(2, 2, use_bias=False, rngs=rngs)
+    dense.kernel[...] = kernel
+    layer = nnx_norm(dense, rngs=rngs)
+
+    ref = linen_norm(linen.Dense(2, use_bias=False))
+    kwargs = {'update_stats': False} if nnx_norm is nnx.SpectralNorm else {}
+    variables = ref.init(jax.random.key(0), x, **kwargs)
+    if nnx_norm is nnx.SpectralNorm:
+      layer.batch_stats[('kernel', 'u')][...] = variables['batch_stats'][
+        'layer_instance/kernel/u'
+      ]
+
+    def loss(w):
+      # Linen init can already normalize the kernel. Start from the same raw w.
+      params = {**variables['params'], 'layer_instance': {'kernel': w}}
+      y = ref.apply({**variables, 'params': params}, x, **kwargs)
+      return jnp.mean(y**2)
+
+    optimizer = nnx.Optimizer(layer, optax.sgd(0.1), wrt=nnx.Param)
+    grads = nnx.grad(lambda m: jnp.mean(m(x, **kwargs)**2))(layer)
+    np.testing.assert_array_equal(dense.kernel[...], kernel)
+    optimizer.update(layer, grads)
+    expected = kernel - 0.1 * jax.grad(loss)(kernel)
+    np.testing.assert_allclose(dense.kernel[...], expected, rtol=1e-6)
+
+  @parameterized.parameters(nnx.WeightNorm, nnx.SpectralNorm)
+  def test_normalized_call_preserves_state(self, wrapper):
+    class Layer(nnx.Module):
+      def __init__(self):
+        self.kernel = nnx.Param(jnp.array([[3.], [4.]]))
+        self.count = nnx.data(jnp.array(0))
+        self.total = nnx.BatchStat(jnp.array(0.))
+
+      def __call__(self, x):
+        self.count += 1
+        self.total[...] += self.kernel[...].sum()
+        return x.T @ self.kernel[...]
+
+    layer = Layer()
+    norm = wrapper(layer, rngs=nnx.Rngs(0))
+    # An external reference to the same Param should still see the raw weight.
+    np.testing.assert_allclose(norm(layer.kernel), [[5.]], rtol=1e-6)
+    self.assertEqual(layer.count, 1)
+    np.testing.assert_allclose(layer.total[...], 1.4, rtol=1e-6)
+
+  def test_weightnorm_negative_scale(self):
+    rngs = nnx.Rngs(0)
+    dense = nnx.Linear(2, 1, use_bias=False, rngs=rngs)
+    dense.kernel[...] = jnp.array([[3.], [4.]])
+    norm = nnx.WeightNorm(dense, rngs=rngs)
+    norm.scales[('kernel',)][...] = jnp.array([-2.])
+    for _ in range(2):
+      np.testing.assert_allclose(norm(jnp.eye(2)), [[-1.2], [-1.6]], rtol=1e-6)
 
   @parameterized.product(
     dtype=[jnp.float32, jnp.float16],
