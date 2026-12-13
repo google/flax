@@ -211,9 +211,9 @@ class List(reprlib.SequenceReprMixin, Module, tp.MutableSequence[A]):
         index += self._length
       if index < 0 or index >= self._length:
         raise IndexError('Index out of bounds')
-      self._del_elem(index)
       for i in range(index + 1, self._length):
         self._set_elem(i - 1, self._get_elem(i))
+      self._del_elem(self._length - 1)
       self._length -= 1
     elif isinstance(index, slice):
       idxs = list(range(self._length))[index]
