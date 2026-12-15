@@ -403,20 +403,13 @@ class SerializationTest(parameterized.TestCase):
     self.assertEqual(x1, restored_x1)
 
   def test_ordered_dict_serialization(self):
-    params = {'w': jnp.ones((2,))}
-    tx = optax.named_chain(('clip', optax.clip(1.0)), ('adam', optax.adam(0.1)))
-    tx_state = tx.init(params)
-    _, tx_state = tx.update({'w': jnp.ones((2,))}, tx_state, params)
-    self.assertIsInstance(tx_state, collections.OrderedDict)
-    serialized_bytes = serialization.to_bytes(tx_state)
-    restored = serialization.from_bytes(tx.init(params), serialized_bytes)
+    saved = collections.OrderedDict(a=jnp.ones((2,)), b=jnp.zeros((3,)))
+    target = collections.OrderedDict(b=jnp.ones((3,)), a=jnp.zeros((2,)))
+    restored = serialization.from_bytes(target, serialization.to_bytes(saved))
     self.assertIsInstance(restored, collections.OrderedDict)
-    self.assertEqual(list(restored), ['clip', 'adam'])
-    jax.tree_util.tree_map(np.testing.assert_array_equal, restored, tx_state)
-    self.assertEqual(
-      jax.tree_util.tree_structure(restored),
-      jax.tree_util.tree_structure(tx_state),
-    )
+    self.assertEqual(list(restored), ['b', 'a'])
+    np.testing.assert_array_equal(restored['a'], saved['a'])
+    np.testing.assert_array_equal(restored['b'], saved['b'])
 
   def test_model_serialization_to_bytes(self):
     rng = random.key(0)
