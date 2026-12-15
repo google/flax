@@ -169,6 +169,22 @@ class TestMultiHeadAttention(parameterized.TestCase):
     else:
       nnx.split(module, nnx.Param)
 
+  @parameterized.parameters('mask', 'bias')
+  def test_attention_broadcast_across_batch_dims(self, arg):
+    q = jax.random.normal(jax.random.key(0), (2, 3, 4, 2, 8))
+    if arg == 'mask':
+      # Share a different key padding mask for each outer batch.
+      lengths = jnp.array([2, 3]).reshape(2, 1, 1, 1, 1)
+      x = jnp.arange(4) < lengths
+    else:
+      # Omit the outer batch dimension entirely.
+      x = jax.random.normal(jax.random.key(1), (3, 1, 4, 4))
+
+    expanded = jnp.broadcast_to(x, (2, 3, *x.shape[-3:]))
+    expected = nnx.dot_product_attention(q, q, q, **{arg: expanded})
+    actual = nnx.dot_product_attention(q, q, q, **{arg: x})
+    np.testing.assert_allclose(actual, expected, atol=1e-6)
+
   @parameterized.product(use_padding=[True, False], is_cross_attention=[True, False])
   def test_causal_mask_equivalence(
     self,
