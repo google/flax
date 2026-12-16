@@ -616,6 +616,34 @@ class CursorTest(absltest.TestCase):
     d3 = c.build()
     self.assertEqual(d3, {'a': (100, -1), 'b': (7, 3), 'c': [4, 5]})
 
+  def test_negative_index(self):
+    for seq_type in (list, tuple):
+      with self.subTest(seq_type=seq_type):
+        c = cursor(seq_type([1, 2, 3]))
+        c[-1] = 4
+        self.assertEqual(c[2], 4)
+        self.assertEqual([x + 0 for x in c], [1, 2, 4])
+        self.assertEqual(c.build(), seq_type([1, 2, 4]))
+        c[2] = 5
+        c[-3] += 10
+        self.assertEqual(c[-1], 5)
+        self.assertEqual(c.build(), seq_type([11, 2, 5]))
+
+    # test nested changes
+    c = cursor({'a': [[1, 2], [3, 4]]})
+    c['a'][1][0] = 5
+    c['a'][-1][-1] = 6
+    self.assertEqual(c.build(), {'a': [[1, 2], [5, 6]]})
+    self.assertEqual(c['a'][-2][-1].set(7), {'a': [[1, 7], [5, 6]]})
+
+    # negative keys of a dict are not indices
+    c = cursor({-1: 1, 0: 2})
+    c[-1] = 3
+    self.assertEqual(c.build(), {-1: 3, 0: 2})
+
+    with self.assertRaises(IndexError):
+      cursor([1, 2, 3])[-4]
+
   def test_hidden_change(self):
     # test list
     l = [1, 2]
