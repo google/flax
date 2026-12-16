@@ -34,7 +34,6 @@ from jax._src.state.types import AbstractRef
 import jax.experimental
 from jax.experimental import hijax as hjx
 import jax.tree_util as jtu
-import treescope  # type: ignore[import-untyped]
 
 A = tp.TypeVar('A')
 B = tp.TypeVar('B')
@@ -1768,6 +1767,8 @@ class Variable(tp.Generic[A], reprlib.Representable, metaclass=VariableMeta):
       yield reprlib.Attr(name, value)
 
   def __treescope_repr__(self, path, subtree_renderer):
+    import treescope  # type: ignore[import-untyped]  # pylint: disable=g-import-not-at-top
+
     size_bytes = SizeBytes.from_any(self.get_value())
     if size_bytes:
       stats_repr = f' # {size_bytes}'

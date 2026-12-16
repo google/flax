@@ -21,13 +21,10 @@ import typing as tp
 from types import MappingProxyType
 import functools
 import itertools
+import sys
 
 import jax
 import numpy as np
-import rich.console
-import rich.table
-import rich.text
-import yaml
 import jax.numpy as jnp
 
 from flax import nnx
@@ -37,21 +34,31 @@ from flax.nnx import graphlib, statelib, variablelib
 from functools import wraps
 
 
-try:
-  from IPython import get_ipython
+def _is_in_ipython() -> bool:
+  # Avoid importing IPython: if it is running, it is already in sys.modules.
+  ipython = sys.modules.get('IPython')
+  get_ipython = getattr(ipython, 'get_ipython', None)
+  return get_ipython is not None and get_ipython() is not None
 
-  in_ipython = get_ipython() is not None
-except ImportError:
-  in_ipython = False
 
-# Custom YAML dumper to represent None as 'None' string (not YAML 'null') for clarity
-class NoneDumper(yaml.SafeDumper):
-  pass
+in_ipython = _is_in_ipython()
 
-NoneDumper.add_representer(
-  type(None),
-  lambda dumper, data: dumper.represent_scalar('tag:yaml.org,2002:str', 'None'),
-)
+
+@functools.lru_cache(maxsize=1)
+def _get_none_dumper():
+  """Returns a YAML SafeDumper subclass that renders None as 'None'."""
+  import yaml  # pylint: disable=g-import-not-at-top
+
+  class NoneDumper(yaml.SafeDumper):
+    pass
+
+  NoneDumper.add_representer(
+      type(None),
+      lambda dumper, data: dumper.represent_scalar(
+          'tag:yaml.org,2002:str', 'None'
+      ),
+  )
+  return NoneDumper
 
 class SizeBytes(typing.SizeBytes):
   def __repr__(self) -> str:
@@ -378,6 +385,9 @@ def tabulate(
   Returns:
     A string summarizing the object.
   """
+  import rich.table  # pylint: disable=g-import-not-at-top
+  import rich.text  # pylint: disable=g-import-not-at-top
+
   _console_kwargs = {'force_terminal': True, 'force_jupyter': in_ipython}
   _console_kwargs.update(console_kwargs)
 
@@ -504,6 +514,8 @@ def tabulate(
 
 
 def _get_rich_repr(obj, console_kwargs):
+  import rich.console  # pylint: disable=g-import-not-at-top
+
   f = io.StringIO()
   console = rich.console.Console(file=f, **console_kwargs)
   console.print(obj)
@@ -652,11 +664,13 @@ def _as_yaml_str(value) -> str:
   value = jax.tree.map(_normalize_values, value)
   value = _maybe_pytree_to_dict(value)
 
+  import yaml  # pylint: disable=g-import-not-at-top
+
   file = io.StringIO()
   yaml.dump(
     value,
     file,
-    Dumper=NoneDumper,
+    Dumper=_get_none_dumper(),
     default_flow_style=False,
     indent=2,
     sort_keys=False,

@@ -18,7 +18,6 @@
 import jax
 import jax.core
 import jax.extend
-import treescope  # type: ignore[import-not-found,import-untyped]
 
 from flax.nnx import reprlib
 
@@ -46,6 +45,8 @@ class TraceState(reprlib.Representable):
     yield reprlib.Attr('jax_trace', self._jax_trace)
 
   def __treescope_repr__(self, path, subtree_renderer):
+    import treescope  # type: ignore[import-not-found,import-untyped]  # pylint: disable=g-import-not-at-top
+
     return treescope.repr_lib.render_object_constructor(
         object_type=type(self),
         attributes={'jax_trace': self._jax_trace},

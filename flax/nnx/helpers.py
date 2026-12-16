@@ -16,17 +16,18 @@ from __future__ import annotations
 import inspect
 import typing as tp
 
-import jax
-import jax.numpy as jnp
-import optax
-
+from flax import struct
 from flax.nnx import graphlib, reprlib
 from flax.nnx.graphlib import GraphDef
 from flax.nnx.module import Module
 from flax.nnx.proxy_caller import ApplyCaller
 from flax.nnx.statelib import State
-from flax.training.train_state import struct
 from flax.nnx.variablelib import Variable
+import jax
+import jax.numpy as jnp
+
+if tp.TYPE_CHECKING:
+  import optax  # pylint: disable=g-import-not-at-top
 
 A = tp.TypeVar('A')
 M = tp.TypeVar('M', bound=Module)
@@ -361,6 +362,8 @@ class TrainState(tp.Generic[M], struct.PyTreeNode):
     return self.graphdef.apply(*_states)
 
   def apply_gradients(self: TS, grads: State, **kwargs) -> TS:
+    import optax  # pylint: disable=g-import-not-at-top
+
     updates, opt_state = self.tx.update(grads, self.opt_state, self.params)
     params = optax.apply_updates(self.params, updates)  # type: ignore
     step = self.step + 1
