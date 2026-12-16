@@ -108,6 +108,32 @@ class EarlyStoppingTests(absltest.TestCase):
     self.assertEqual(improvement_steps, 4)  # steps 0, 1, 2, 4
     self.assertEqual(step, 6)
 
+  def test_non_finite_metric_is_not_an_improvement(self):
+    for metric in (float('nan'), float('inf'), jax.numpy.nan, jax.numpy.inf):
+      with self.subTest(metric=metric):
+        es = early_stopping.EarlyStopping(patience=1)
+        es = es.update(metric)
+        self.assertFalse(es.has_improved)
+        self.assertFalse(es.should_stop)
+        self.assertEqual(es.best_metric, float('inf'))
+
+        # A later finite metric is still an improvement.
+        recovered_es = es.update(2.0)
+        self.assertTrue(recovered_es.has_improved)
+        self.assertEqual(recovered_es.best_metric, 2.0)
+        self.assertEqual(recovered_es.patience_count, 0)
+
+        es = es.update(metric)
+        self.assertTrue(es.should_stop)
+
+  def test_negative_infinity_is_the_best_metric(self):
+    es = early_stopping.EarlyStopping(patience=1)
+    es = es.update(float('-inf'))
+    self.assertTrue(es.has_improved)
+    es = es.update(1.0)
+    self.assertFalse(es.has_improved)
+    self.assertEqual(es.best_metric, float('-inf'))
+
 
 if __name__ == '__main__':
   absltest.main()
