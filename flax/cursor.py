@@ -149,7 +149,18 @@ class Cursor(Generic[A]):
     # self.parent_key.access_type == AccessType.ATTR:
     return self._parent_key.parent._path + '.' + self._parent_key.key  # type: ignore
 
+  def _normalize_key(self, key):
+    """Make sure that an element always has the same key in ``_changes``."""
+    if (
+      isinstance(self._obj, (list, tuple))
+      and isinstance(key, int)
+      and -len(self._obj) <= key < 0
+    ):
+      return key + len(self._obj)
+    return key
+
   def __getitem__(self, key) -> 'Cursor[A]':
+    key = self._normalize_key(key)
     if key in self._changes:
       return self._changes[key]
 
@@ -182,6 +193,7 @@ class Cursor(Generic[A]):
   def __setitem__(self, key, value):
     if is_named_tuple(self._obj):
       return setattr(self, self._obj._fields[key], value)  # type: ignore
+    key = self._normalize_key(key)
     self._changes[key] = Cursor(value, ParentKey(self, key, AccessType.ITEM))
 
   def __setattr__(self, name, value):
