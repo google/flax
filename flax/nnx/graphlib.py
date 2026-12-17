@@ -37,6 +37,7 @@ from flax.nnx.variablelib import Variable, is_array_ref, V
 from flax.typing import BaseConfigContext, HashableMapping, Key, PathParts, is_key_like
 import jax
 import numpy as np
+import treescope  # type: ignore[import-not-found,import-untyped]
 import typing_extensions as tpe
 
 A = tp.TypeVar('A')
@@ -128,8 +129,6 @@ class ArrayRefOutput(reprlib.Representable):
     yield reprlib.Attr('value', self.value)
 
   def __treescope_repr__(self, path, subtree_renderer):
-    import treescope  # type: ignore[import-not-found,import-untyped]  # pylint: disable=g-import-not-at-top
-
     return treescope.repr_lib.render_object_constructor(
       object_type=type(self),
       attributes={
@@ -378,8 +377,6 @@ class NodeRef(tp.Generic[Node], reprlib.Representable):
     yield reprlib.Attr('index', self.index)
 
   def __treescope_repr__(self, path, subtree_renderer):
-    import treescope  # type: ignore[import-not-found,import-untyped]  # pylint: disable=g-import-not-at-top
-
     return treescope.repr_lib.render_object_constructor(
       object_type=type(self),
       attributes={'index': self.index},
@@ -444,8 +441,6 @@ class VariableDef(reprlib.Representable, tp.Generic[Node]):
     yield reprlib.Attr('metadata', reprlib.PrettyMapping(self.metadata))
 
   def __treescope_repr__(self, path, subtree_renderer):
-    import treescope  # type: ignore[import-not-found,import-untyped]  # pylint: disable=g-import-not-at-top
-
     return treescope.repr_lib.render_object_constructor(
       object_type=type(self),
       attributes={
@@ -495,8 +490,6 @@ class ArrayRefDef(reprlib.Representable):
     yield reprlib.Attr('outer_index', self.outer_index)
 
   def __treescope_repr__(self, path, subtree_renderer):
-    import treescope  # type: ignore[import-not-found,import-untyped]  # pylint: disable=g-import-not-at-top
-
     return treescope.repr_lib.render_object_constructor(
       object_type=type(self),
       attributes={
@@ -558,8 +551,6 @@ class NodeDef(tp.Generic[Node], reprlib.Representable):
     yield reprlib.Attr('metadata', self.metadata)
 
   def __treescope_repr__(self, path, subtree_renderer):
-    import treescope  # type: ignore[import-not-found,import-untyped]  # pylint: disable=g-import-not-at-top
-
     return treescope.repr_lib.render_object_constructor(
       object_type=type(self),
       attributes={

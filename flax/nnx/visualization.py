@@ -12,24 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from __future__ import annotations
-
-import sys
 import typing as tp
 
-if tp.TYPE_CHECKING:
-  from treescope import renderers  # type: ignore[import-untyped]  # pylint: disable=g-import-not-at-top
-  from treescope import rendering_parts  # type: ignore[import-untyped]  # pylint: disable=g-import-not-at-top
+import treescope  # type: ignore[import-untyped]
+from treescope import rendering_parts, renderers
 
+try:
+  from IPython import get_ipython
 
-def _is_in_ipython() -> bool:
-  # Avoid importing IPython: if it is running, it is already in sys.modules.
-  ipython = sys.modules.get('IPython')
-  get_ipython = getattr(ipython, 'get_ipython', None)
-  return get_ipython is not None and get_ipython() is not None
-
-
-in_ipython = _is_in_ipython()
+  in_ipython = get_ipython() is not None
+except ImportError:
+  in_ipython = False
 
 
 def display(*args):
@@ -42,8 +35,6 @@ def display(*args):
     for x in args:
       print(x)
     return
-
-  import treescope  # type: ignore[import-untyped]  # pylint: disable=g-import-not-at-top
 
   for x in args:
     treescope.display(x, ignore_exceptions=True, autovisualize=True)
@@ -99,8 +90,6 @@ def render_object_constructor(
   Returns:
     A rendering of the object, suitable for returning from `__treescope_repr__`.
   """
-  from treescope import rendering_parts  # type: ignore[import-untyped]  # pylint: disable=g-import-not-at-top
-
   if roundtrippable:
     constructor = rendering_parts.siblings(
       rendering_parts.maybe_qualified_type_name(object_type), '('

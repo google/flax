@@ -26,6 +26,8 @@ import warnings
 from flax.nnx import variablelib
 import jax
 import numpy as np
+import treescope  # type: ignore[import-untyped]
+from treescope import rendering_parts
 
 from flax import errors, nnx
 from flax.nnx import (
@@ -839,9 +841,6 @@ class Pytree(reprlib.Representable, metaclass=PytreeMeta):
         OBJECT_CONTEXT.node_stats = None
 
   def __treescope_repr__(self, path, subtree_renderer):
-    import treescope  # type: ignore[import-untyped]  # pylint: disable=g-import-not-at-top
-    from treescope import rendering_parts  # type: ignore[import-untyped]  # pylint: disable=g-import-not-at-top
-
     from flax import nnx
 
     if OBJECT_CONTEXT.node_stats is None or id(self) not in OBJECT_CONTEXT.node_stats:

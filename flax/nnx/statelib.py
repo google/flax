@@ -21,6 +21,7 @@ import warnings
 
 import jax
 import jax.tree_util as jtu
+import treescope  # type: ignore[import-not-found,import-untyped]
 
 from flax.nnx import filterlib, reprlib, traversals, variablelib
 from flax.typing import Key, PathParts
@@ -292,8 +293,6 @@ class State(MutableMapping[K, V], reprlib.Representable):
       yield reprlib.Attr(repr(k), v)
 
   def __treescope_repr__(self, path, subtree_renderer):
-    import treescope  # type: ignore[import-not-found,import-untyped]  # pylint: disable=g-import-not-at-top
-
     children = {}
     for k, v in self.items():
       if isinstance(v, State):
