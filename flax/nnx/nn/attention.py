@@ -289,7 +289,13 @@ def dot_product_attention(
     query_shape = query.shape
     if len(query_shape) > 4:
       def reshape_4d(x):
-        return jnp.reshape(x, (math.prod(x.shape[:-3]), *x.shape[-3:]))
+        # Broadcast partially shared masks and biases before flattening the
+        # batch axes. Fully shared ones can still broadcast after the reshape.
+        batch_shape = x.shape[:-3]
+        if batch_shape != query_shape[:-3] and math.prod(batch_shape) != 1:
+          batch_shape = query_shape[:-3]
+          x = jnp.broadcast_to(x, (*batch_shape, *x.shape[-3:]))
+        return jnp.reshape(x, (math.prod(batch_shape), *x.shape[-3:]))
       query, key, value, bias, mask = jax.tree.map(
         reshape_4d, (query, key, value, bias, mask))
     if mask is not None:
