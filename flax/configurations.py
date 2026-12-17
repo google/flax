@@ -23,7 +23,6 @@ _T = TypeVar('_T')
 
 
 class Config:
-  flax_use_flaxlib: bool
   flax_array_ref: bool
   flax_pytree_module: bool
   flax_max_repr_depth: int | None
@@ -275,11 +274,6 @@ flax_fix_rng = bool_flag(
   ),
 )
 
-flax_use_flaxlib = bool_flag(
-  name='flax_use_flaxlib',
-  default=False,
-  help='Whether to use flaxlib for C++ acceleration.',
-)
 flax_array_ref = bool_flag(
   name='flax_array_ref',
   default=False,

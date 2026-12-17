@@ -15,7 +15,7 @@ Currently, Flax [`nnx.jit`](https://flax.readthedocs.io/en/latest/api_reference/
 * By using [nnx.cached_partial](#caching-graph-node-traversals) to cache the graph node traversals.
 * By using a [Functional training loop](#functional-training-loop) which stages out the graph traversals.
 
-A full resolution _might_ involve developing a C extension (e.g. `flaxlib`) to speed up some of the traversal logic in [`graph.py`](https://github.com/google/flax/blob/main/flax/nnx/graph.py). Before we continue lets an example of a model and a simple training loop:
+A full resolution _might_ involve developing a C extension to speed up some of the traversal logic in [`graph.py`](https://github.com/google/flax/blob/main/flax/nnx/graph.py). Before we continue lets an example of a model and a simple training loop:
 
 ```{code-cell}
 from flax import nnx
