@@ -147,6 +147,35 @@ class TestHelpers(absltest.TestCase):
     del d['a']
     self.assertNotIn('a', d)
 
+  def test_list_delitem_leaves_no_stale_element(self):
+    l = nnx.List([nnx.Param(jnp.array(float(i))) for i in range(3)])
+
+    del l[0]
+
+    self.assertLen(l, 2)
+    self.assertFalse(hasattr(l, '2'))
+    self.assertEqual([float(v[...]) for v in l], [1.0, 2.0])
+    self.assertLen(jax.tree.leaves(l), 2)
+
+  def test_list_pop_in_the_middle_keeps_leaves_in_sync(self):
+    l = nnx.List([nnx.Param(jnp.array(float(i))) for i in range(4)])
+
+    popped = l.pop(1)
+
+    self.assertEqual(float(popped[...]), 1.0)
+    self.assertEqual([float(v[...]) for v in l], [0.0, 2.0, 3.0])
+    self.assertLen(jax.tree.leaves(l), 3)
+
+  def test_list_delete_slice_leaves_no_stale_elements(self):
+    l = nnx.List([nnx.Param(jnp.array(float(i))) for i in range(5)])
+
+    del l[1:3]
+
+    self.assertEqual([float(v[...]) for v in l], [0.0, 3.0, 4.0])
+    self.assertLen(jax.tree.leaves(l), 3)
+    self.assertFalse(hasattr(l, '3'))
+    self.assertFalse(hasattr(l, '4'))
+
   def test_list_mutable_sequence(self):
     l = nnx.List([1, 2, 3])
     self.assertEqual(len(l), 3)
