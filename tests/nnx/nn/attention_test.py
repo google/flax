@@ -493,6 +493,18 @@ class TestRoPE(absltest.TestCase):
 
     np.testing.assert_allclose(out_flax, out_math, atol=1e-5)
 
+  def test_matches_math_cached_tables(self):
+    """RoPE with precomputed sin/cos tables matches mathematical RoPE definition."""
+    seq_len, head_dim = 16, 32
+    x = jax.random.normal(jax.random.key(0), (seq_len, head_dim))
+
+    flax_rope = nnx.RoPE(embedding_size=head_dim, max_seq_len=64)
+    out_flax = flax_rope(x)
+
+    out_math = self._math_rope(np.array(x), theta=10000.0)
+
+    np.testing.assert_allclose(out_flax, out_math, atol=1e-5)
+
   def test_matches_math_multi_head(self):
     """RoPE applied per-head via vmap matches mathematical RoPE definition with heads."""
     seq_len, num_heads, head_dim = 16, 4, 32
