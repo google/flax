@@ -245,6 +245,35 @@ class TestMultiHeadAttention(parameterized.TestCase):
 
     np.testing.assert_allclose(attn_jax, attn_manual, atol=1e-6)
 
+  def test_is_causal_with_key_padding_mask_on_the_module_path(self):
+    # A [batch, 1, 1, kv_len] key padding mask is broadcastable to the weights;
+    # is_causal=True must combine with it on the module path too, not only on
+    # the jax.nn fast path.
+    batch_size, q_len, num_heads, head_dim = 2, 4, 2, 8
+    key_rng = jax.random.key(0)
+    q, k, v = (
+      jax.random.normal(r, (batch_size, q_len, num_heads, head_dim))
+      for r in jax.random.split(key_rng, 3)
+    )
+    padding_mask = jnp.array([[1, 1, 1, 0], [1, 1, 1, 1]], dtype=jnp.bool_)
+    padding_mask = padding_mask[:, None, None, :]
+
+    fast = nnx.dot_product_attention(
+      q, k, v, mask=padding_mask, is_causal=True, deterministic=True
+    )
+
+    class DummyModule(nnx.Module):
+      pass
+
+    def _run(m):
+      return nnx.dot_product_attention(
+        q, k, v, mask=padding_mask, is_causal=True, deterministic=True,
+        module=m,
+      )
+    slow, _ = nnx.capture(_run, nnx.Intermediate)(DummyModule())
+
+    np.testing.assert_allclose(fast, slow, atol=1e-6)
+
 # TODO: add all possible constructor argument values to parameterized.product
 class TestLinenConsistency(parameterized.TestCase):
   @parameterized.product(

@@ -178,8 +178,8 @@ def dot_product_attention_weights(
     if is_causal:
       T, S = attn_weights.shape[-2:]
       causal_mask = jnp.tril(jnp.ones((T, S), dtype=dtype))
-      target_shape = mask.shape if mask is not None else attn_weights.shape
-      masks.append(jnp.broadcast_to(causal_mask, target_shape))
+      mask_ndim = mask.ndim if mask is not None else attn_weights.ndim
+      masks.append(causal_mask.reshape((1,) * (mask_ndim - 2) + (T, S)))
     combined_mask = combine_masks(*masks, dtype=dtype)
     assert combined_mask is not None
     attn_weights = jnp.where(combined_mask, attn_weights, big_neg)
