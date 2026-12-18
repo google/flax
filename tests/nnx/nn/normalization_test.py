@@ -349,6 +349,20 @@ class TestLinenConsistency(parameterized.TestCase):
     assert isinstance(linen_out, jax.Array)
     np.testing.assert_array_equal(linen_out, nnx_out)
 
+  def test_groupnorm_broadcast_mask(self):
+    x = jax.random.normal(jax.random.key(0), (2, 3, 6))
+    mask = jnp.array([[True, True, False], [True, False, False]])[..., None]
+    expanded = jnp.broadcast_to(mask, x.shape)
+
+    layer = linen.GroupNorm(num_groups=3)
+    variables = layer.init(jax.random.key(1), x)
+    np.testing.assert_allclose(
+      layer.apply(variables, x, mask=mask),
+      layer.apply(variables, x, mask=expanded),
+    )
+    nnx_layer = nnx.GroupNorm(6, num_groups=3, rngs=nnx.Rngs(0))
+    np.testing.assert_allclose(nnx_layer(x, mask=mask), nnx_layer(x, mask=expanded))
+
   def test_groupnorm_per_position_stats(self):
     x = jax.random.normal(jax.random.key(0), (2, 3, 6))
     linen_norm = linen.GroupNorm(num_groups=3, reduction_axes=-1)

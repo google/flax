@@ -902,7 +902,7 @@ class GroupNorm(Module):
 
     group_shape = x.shape[:-1] + (self.num_groups, self.group_size)
     if mask is not None:
-      mask = mask.reshape(mask.shape[:-1] + (self.num_groups, self.group_size))
+      mask = jnp.broadcast_to(mask, x.shape).reshape(group_shape)
 
     # Promote dtypes for input and all Variables
     scale = self.scale[...] if self.scale else None
