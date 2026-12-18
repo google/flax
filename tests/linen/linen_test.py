@@ -128,6 +128,13 @@ class PoolTest(parameterized.TestCase):
 
     assert y.shape == (1, 8, 16, 16, 3)
 
+  def test_pooling_variable_batch_dims_explicit_padding(self):
+    x = jnp.arange(2 * 3 * 4 * 5, dtype=jnp.float32).reshape(2, 3, 4, 5, 1)
+    pool = functools.partial(
+      nn.max_pool, window_shape=(2, 2), padding=((1, 0), (0, 1))
+    )
+    np.testing.assert_array_equal(pool(x), jax.vmap(pool)(x))
+
   def test_pooling_no_batch_dims(self):
     x = jnp.zeros((32, 32, 3), dtype=jnp.float32)
     y = nn.max_pool(x, (2, 2), (2, 2))
