@@ -311,7 +311,7 @@ def pretty_repr(x: Any, num_spaces: int = 4) -> str:
   """
 
   if isinstance(x, FrozenDict):
-    return x.pretty_repr()
+    return x.pretty_repr(num_spaces=num_spaces)
   else:
 
     def pretty_dict(x):
