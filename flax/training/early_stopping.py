@@ -14,8 +14,6 @@
 
 """Early stopping."""
 
-import math
-
 from flax import struct
 
 
@@ -80,9 +78,8 @@ class EarlyStopping(struct.PyTreeNode):
       ``best_metric``.
     """
 
-    if (
-      math.isinf(self.best_metric) or self.best_metric - metric > self.min_delta
-    ):
+    # This is False if metric is NaN, or infinite like the initial best_metric.
+    if self.best_metric - metric > self.min_delta:
       return self.replace(
         best_metric=metric, patience_count=0, has_improved=True
       )
