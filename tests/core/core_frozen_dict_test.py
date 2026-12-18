@@ -152,6 +152,27 @@ class FrozenDictTest(parameterized.TestCase):
   def test_utility_pretty_repr(self, x, pretty_str):
     self.assertEqual(pretty_repr(x), pretty_str)
 
+  @parameterized.parameters(
+    {
+      'x': {'a': 1, 'b': {'c': 2}},
+      'pretty_str': '{\n  a: 1,\n  b: {\n    c: 2,\n  },\n}',
+    },
+    {
+      'x': FrozenDict({'a': 1, 'b': {'c': 2}}),
+      'pretty_str': (
+        'FrozenDict({\n  a: 1,\n  b: {\n    c: 2,\n  },\n})'
+      ),
+    },
+    {
+      'x': FrozenDict({'a': FrozenDict({'b': {'c': 1}})}),
+      'pretty_str': (
+        'FrozenDict({\n  a: {\n    b: {\n      c: 1,\n    },\n  },\n})'
+      ),
+    },
+  )
+  def test_utility_pretty_repr_num_spaces(self, x, pretty_str):
+    self.assertEqual(pretty_repr(x, num_spaces=2), pretty_str)
+
   def test_flatten(self):
     frozen = freeze({'c': 1, 'b': {'a': 2}})
     flat_leaves, tdef = jax.tree_util.tree_flatten(frozen)
