@@ -79,6 +79,69 @@ class TraversalTest(absltest.TestCase):
     y = traversal.update(lambda x: x + x, x)
     self.assertEqual(y, Point(x=1, y=4))
 
+  def test_traverse_tuple_negative_index(self):
+    dbl = lambda v: v + v
+    for x in [(1, 2, 3), Point(x=1, y=2)]:
+      n = len(x)
+      for key in range(-n, n):
+        with self.subTest(x=x, key=key):
+          traversal = traverse_util.t_identity[key]
+          expected = list(x)
+          expected[key] = expected[key] * 2
+          expected = (
+            type(x)(*expected) if hasattr(x, '_fields') else tuple(expected)
+          )
+          self.assertEqual(list(traversal.iterate(x)), [x[key]])
+          self.assertEqual(traversal.update(dbl, x), expected)
+          set_expected = list(x)
+          set_expected[key] = 99
+          set_expected = (
+            type(x)(*set_expected)
+            if hasattr(x, '_fields')
+            else tuple(set_expected)
+          )
+          self.assertEqual(traversal.set([99], x), set_expected)
+
+  def test_traverse_tuple_index_out_of_range(self):
+    dbl = lambda v: v + v
+    cases = [
+      ((1, 2, 3), [3, 4, -4, -5]),
+      (Point(x=1, y=2), [2, 3, -3, -4]),
+      ((), [0, 1, -1, -2]),
+    ]
+    for x, keys in cases:
+      for key in keys:
+        with self.subTest(x=x, key=key):
+          traversal = traverse_util.t_identity[key]
+          with self.assertRaises(IndexError):
+            list(traversal.iterate(x))
+          with self.assertRaises(IndexError):
+            traversal.update(dbl, x)
+          with self.assertRaises(IndexError):
+            traversal.set([99], x)
+
+  def test_traverse_list_negative_index(self):
+    x = [1, 2, 3]
+    traversal = traverse_util.t_identity[-1]
+    self.assertEqual(list(traversal.iterate(x)), [3])
+    self.assertEqual(traversal.update(lambda v: v + v, x), [1, 2, 6])
+    self.assertEqual(traversal.set([99], x), [1, 2, 99])
+    with self.assertRaises(IndexError):
+      traverse_util.t_identity[-4].update(lambda v: v + v, x)
+
+  def test_traverse_tuple_negative_slice(self):
+    x = (1, 2, 3, 4)
+    traversal = traverse_util.t_identity[-2:]
+    self.assertEqual(list(traversal.iterate(x)), [3, 4])
+    self.assertEqual(traversal.update(lambda v: v + v, x), (1, 2, 6, 8))
+    traversal = traverse_util.t_identity[::-1]
+    self.assertEqual(list(traversal.iterate(x)), [4, 3, 2, 1])
+    self.assertEqual(traversal.update(lambda v: v + v, x), (2, 4, 6, 8))
+    # an out-of-range slice selects nothing and does not raise
+    traversal = traverse_util.t_identity[10:20]
+    self.assertEqual(list(traversal.iterate(x)), [])
+    self.assertEqual(traversal.update(lambda v: v + v, x), (1, 2, 3, 4))
+
   def test_traverse_attr(self):
     x = Foo(foo=1)
     traversal = traverse_util.t_identity.foo
