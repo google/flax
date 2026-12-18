@@ -325,7 +325,7 @@ There are, however, a few differences you should be aware of between the two dec
 
 *   In `setup`, you are able to name some sublayers and keep them around for further use (e.g. encoder/decoder methods in autoencoders).
 *   If you want to have multiple methods, then you **need** to declare the module using `setup`, as the `@nn.compact` annotation only allows one method to be annotated.
-*   The last initialization will be handled differently. See these notes for more details (TODO: add notes link).
+*   To declare a kernel with `self.param` in `setup()`, you can pass the input width as a module field. A `@nn.compact` method can read `inputs.shape[-1]` directly, as `SimpleDense` does below. In both MLP examples above, each `nn.Dense` submodule infers its input width when called during `init`. See the [guide to `setup` and `nn.compact`](https://flax-linen.readthedocs.io/en/latest/guides/flax_fundamentals/setup_or_nncompact.html).
 
 +++
 
