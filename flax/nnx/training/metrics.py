@@ -116,16 +116,23 @@ class Average(Metric):
     values: tp.Union[int, float, jax.Array] = kwargs[self.argname]
     if mask is not None and isinstance(values, (int, float)):
       raise ValueError(f"If mask is provided, {self.argname} should be a jax array")
+
+    def batch_sum(x: jax.Array) -> jax.Array:
+      # The result can overflow or round before reaching the metric state.
+      dtype = jnp.float32 if x.dtype in (jnp.float16, jnp.bfloat16) else None
+      return x.sum(dtype=dtype)
+
     if isinstance(values, (int, float)):
       self.total[...] += values
       self.count[...] += 1
     elif mask is None:
-      self.total[...] += values.sum()
+      self.total[...] += batch_sum(values)
       self.count[...] += values.size
     else:
       # 0 * nan is nan, so drop masked entries instead of zeroing them
-      self.total[...] += jnp.where(mask, values * mask.astype(values.dtype), 0).sum()
-      self.count[...] += mask.sum().astype(self.count.dtype)
+      masked_values = jnp.where(mask, values * mask.astype(values.dtype), 0)
+      self.total[...] += batch_sum(masked_values)
+      self.count[...] += batch_sum(mask).astype(self.count.dtype)
 
   def compute(self) -> jax.Array:
     """Compute and return the average."""
