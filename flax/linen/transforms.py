@@ -1099,6 +1099,9 @@ def remat_scan(
     {True: 0}
   ),
   split_rngs: Mapping[PRNGSequenceFilter, bool] = FrozenDict({True: True}),
+  metadata_params: Mapping[Any, Any] | Sequence[Mapping[Any, Any]] = FrozenDict(
+    {}
+  ),
 ) -> Target:
   """Combines remat and scan for memory efficiency and constant time compilation.
 
@@ -1139,6 +1142,8 @@ def remat_scan(
     split_rngs: Split PRNG sequences will be different for each loop iterations.
       If split is False the PRNGs will be the same across iterations. Defaults
       to ``{True: True}``.
+    metadata_params: arguments dict (or a sequence of dicts, one per level in
+      ``lengths``) passed to ``AxisMetadata`` instances in the variable tree.
 
   Returns:
     A wrapped version of ``target`` that repeats itself prod(lengths) times.
@@ -1152,6 +1157,7 @@ def remat_scan(
     variable_axes=variable_axes,
     split_rngs=split_rngs,
     policy=policy,
+    metadata_params=metadata_params,
   )
 
 

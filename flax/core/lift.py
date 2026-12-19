@@ -1726,6 +1726,7 @@ def remat_scan(
   variable_carry: CollectionFilter = False,
   variable_axes: Mapping[CollectionFilter, InOutScanAxis] = {True: 0},
   split_rngs: Mapping[PRNGSequenceFilter, bool] = {True: True},
+  metadata_params: Mapping[Any, Any] | Sequence[Mapping[Any, Any]] = {},
 ) -> Callable[..., Any]:
   """Combines `lift.remat` and `lift.scan` for memory efficiency and constant time compilation.
 
@@ -1759,9 +1760,32 @@ def remat_scan(
     variable_axes: the variable collections that are scanned over.
     split_rngs: Split PRNG sequences will be different for each loop iterations.
       If split is False the PRNGs will be the same across iterations.
+    metadata_params: arguments dict (or a sequence of dicts, one per level in
+      ``lengths``) passed to ``AxisMetadata`` instances in the variable tree.
   Returns:
     A wrapped version of ``body_fn`` that repeats itself prod(lengths) times.
   """
+  if isinstance(metadata_params, Mapping):
+    level_metadata_params = dict(metadata_params)
+    next_metadata_params: Mapping[Any, Any] | Sequence[Mapping[Any, Any]] = (
+      metadata_params
+    )
+  elif isinstance(metadata_params, Sequence) and not isinstance(
+    metadata_params, (str, bytes)
+  ):
+    if len(metadata_params) != len(lengths):
+      raise ValueError(
+        'When metadata_params is a sequence, its length must match lengths '
+        f'({len(metadata_params)} != {len(lengths)}).'
+      )
+    level_metadata_params = dict(metadata_params[0]) if metadata_params else {}
+    next_metadata_params = metadata_params[1:]
+  else:
+    raise TypeError(
+      'metadata_params must be a mapping or a sequence of mappings, got '
+      f'{type(metadata_params).__name__}.'
+    )
+
   # TODO(jheek) should remat scan have scan inputs/outputs?
   scan_fn = functools.partial(
     scan,
@@ -1769,6 +1793,7 @@ def remat_scan(
     variable_carry=variable_carry,
     variable_axes=variable_axes,
     split_rngs=split_rngs,
+    metadata_params=level_metadata_params,
   )
   if len(lengths) == 1:
 
@@ -1788,6 +1813,7 @@ def remat_scan(
         variable_carry,
         variable_axes,
         split_rngs,
+        next_metadata_params,
       )(scope, carry)
       return carry, ()
 
