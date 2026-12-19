@@ -1337,6 +1337,132 @@ class LinearTest(parameterized.TestCase):
     self.assertEqual(hash(nn.Embed(2, 3)), hash(nn.Embed(2, 3)))
     self.assertNotEqual(hash(nn.Embed(3, 4)), hash(nn.Embed(2, 3)))
 
+  def test_embed_promotes_dtype_after_take(self):
+    def _convert_shapes(jaxpr, src_dtype, dst_dtype):
+      return [
+        eqn.outvars[0].aval.shape
+        for eqn in jaxpr.eqns
+        if eqn.primitive.name == 'convert_element_type'
+        and eqn.invars[0].aval.dtype == src_dtype
+        and eqn.outvars[0].aval.dtype == dst_dtype
+      ]
+
+    embed_module = nn.Embed(
+      num_embeddings=64,
+      features=8,
+      dtype=jnp.bfloat16,
+      param_dtype=jnp.float32,
+    )
+    x = jnp.array([[1, -1, 3, 100]])
+    variables = embed_module.init(random.key(0), x)
+
+    # Forward pass should cast only the gathered output, not the full table.
+    fwd_jaxpr = jax.make_jaxpr(embed_module.apply)(variables, x).jaxpr
+    self.assertEqual(
+      _convert_shapes(fwd_jaxpr, jnp.float32, jnp.bfloat16), [(1, 4, 8)]
+    )
+
+    out = embed_module.apply(variables, x)
+    expected = jnp.take(
+      variables['params']['embedding'].astype(jnp.bfloat16), x, axis=0
+    )
+    self.assertEqual(out.dtype, jnp.bfloat16)
+    np.testing.assert_allclose(
+      np.asarray(out, dtype=np.float32),
+      np.asarray(expected, dtype=np.float32),
+      rtol=0,
+      atol=0,
+      equal_nan=True,
+    )
+
+    # Backward pass with repeated indices should accumulate in param_dtype
+    # without casting a full-table gradient.
+    repeated_x = jnp.array([[1, 1, 3, 1]])
+
+    def loss_fn(v, idx):
+      return jnp.sum(embed_module.apply(v, idx).astype(jnp.float32))
+
+    bwd_jaxpr = jax.make_jaxpr(jax.grad(loss_fn))(variables, repeated_x).jaxpr
+    self.assertNotIn(
+      (64, 8), _convert_shapes(bwd_jaxpr, jnp.bfloat16, jnp.float32)
+    )
+    grads = jax.grad(loss_fn)(variables, repeated_x)['params']['embedding']
+    self.assertEqual(grads.dtype, jnp.float32)
+    np.testing.assert_allclose(grads[1], np.full((8,), 3.0, dtype=np.float32))
+    np.testing.assert_allclose(grads[3], np.full((8,), 1.0, dtype=np.float32))
+
+    # When num_embeddings == 1, casting before broadcast converts only 1 row.
+    single_embed = nn.Embed(
+      num_embeddings=1,
+      features=8,
+      dtype=jnp.bfloat16,
+      param_dtype=jnp.float32,
+    )
+    single_vars = single_embed.init(random.key(0), jnp.zeros((2, 4), jnp.int32))
+    single_jaxpr = jax.make_jaxpr(single_embed.apply)(
+      single_vars, jnp.zeros((2, 4), jnp.int32)
+    ).jaxpr
+    self.assertEqual(
+      _convert_shapes(single_jaxpr, jnp.float32, jnp.bfloat16), [(1, 8)]
+    )
+
+    # Mixed integer-to-floating preserves NaN out-of-bounds fill semantics.
+    int_embed = nn.Embed(
+      num_embeddings=4,
+      features=3,
+      dtype=jnp.float32,
+      param_dtype=jnp.int32,
+      embedding_init=nn.initializers.ones,
+    )
+    int_vars = int_embed.init(random.key(0), jnp.array([0]))
+    oob_out = int_embed.apply(int_vars, jnp.array([0, 100]))
+    self.assertEqual(oob_out.dtype, jnp.float32)
+    np.testing.assert_array_equal(oob_out[0], np.ones((3,), dtype=np.float32))
+    self.assertTrue(np.all(np.isnan(np.asarray(oob_out[1]))))
+
+    # Widening casts (e.g., bf16 params -> fp32 compute) keep promote-before-take
+    # so repeated-index gradients accumulate in the higher compute precision.
+    widen_embed = nn.Embed(
+      num_embeddings=4,
+      features=2,
+      dtype=jnp.float32,
+      param_dtype=jnp.bfloat16,
+    )
+    widen_x = jnp.array([0, 0])
+    widen_vars = widen_embed.init(random.key(0), widen_x)
+    weights = jnp.array([1.0, -0.9990234375], dtype=jnp.float32)
+
+    def widen_loss(v):
+      return jnp.sum(widen_embed.apply(v, widen_x) * weights[:, None])
+
+    widen_grad = jax.grad(widen_loss)(widen_vars)['params']['embedding']
+    self.assertEqual(widen_grad.dtype, jnp.bfloat16)
+    np.testing.assert_allclose(
+      np.asarray(widen_grad[0], dtype=np.float32),
+      np.full((2,), 0.0009765625, dtype=np.float32),
+      rtol=0,
+      atol=0,
+    )
+
+    # Custom promote_dtype callbacks still receive the embedding table.
+    seen_shapes = []
+
+    def custom_promote(*args, dtype=None, inexact=True):
+      seen_shapes.append(args[0].shape)
+      return nn.dtypes.promote_dtype(*args, dtype=dtype, inexact=inexact)
+
+    custom_embed = nn.Embed(
+      num_embeddings=16,
+      features=4,
+      dtype=jnp.bfloat16,
+      param_dtype=jnp.float32,
+      promote_dtype=custom_promote,
+    )
+    custom_vars = custom_embed.init(random.key(0), jnp.array([0, 1]))
+    seen_shapes.clear()
+    _ = custom_embed.apply(custom_vars, jnp.array([0, 1]))
+    self.assertEqual(seen_shapes, [(16, 4)])
+
   def test_non_final_axis(self):
     class Foo(nn.Module):
       @nn.compact
