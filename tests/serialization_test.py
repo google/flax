@@ -402,6 +402,15 @@ class SerializationTest(parameterized.TestCase):
     self.assertEqual(type(x1), type(restored_x1))
     self.assertEqual(x1, restored_x1)
 
+  def test_ordered_dict_serialization(self):
+    saved = collections.OrderedDict(a=jnp.ones((2,)), b=jnp.zeros((3,)))
+    target = collections.OrderedDict(b=jnp.ones((3,)), a=jnp.zeros((2,)))
+    restored = serialization.from_bytes(target, serialization.to_bytes(saved))
+    self.assertIsInstance(restored, collections.OrderedDict)
+    self.assertEqual(list(restored), ['b', 'a'])
+    np.testing.assert_array_equal(restored['a'], saved['a'])
+    np.testing.assert_array_equal(restored['b'], saved['b'])
+
   def test_model_serialization_to_bytes(self):
     rng = random.key(0)
     module = nn.Dense(features=1, kernel_init=nn.initializers.ones_init())
