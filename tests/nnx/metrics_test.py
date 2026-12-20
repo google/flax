@@ -293,6 +293,32 @@ class TestMetrics(parameterized.TestCase):
     self.assertEqual(average.total, 12.0)
     self.assertEqual(average.compute(), 3.0)
 
+  def test_average_broadcast_mask(self):
+    average = nnx.metrics.Average()
+    values = jnp.array([[1.0, 2.0, 3.0, 4.0], [10.0, 20.0, 30.0, 40.0]])
+    mask = jnp.array([[True], [False]])
+    average.update(values=values, mask=mask)
+    self.assertEqual(average.count, 4)
+    self.assertEqual(average.total, 10.0)
+    self.assertEqual(average.compute(), 2.5)
+
+    average.update(values=jnp.ones((2, 4)), mask=jnp.array(True))
+    self.assertEqual(average.count, 12)
+    self.assertEqual(average.total, 18.0)
+    self.assertEqual(average.compute(), 1.5)
+
+  def test_accuracy_broadcast_mask(self):
+    accuracy = nnx.metrics.Accuracy()
+    logits = jnp.array([
+        [[-1.0, 1.0], [-1.0, 1.0], [1.0, -1.0]],
+        [[1.0, -1.0], [1.0, -1.0], [1.0, -1.0]],
+    ])
+    labels = jnp.array([[1, 1, 1], [1, 1, 1]])
+    mask = jnp.array([[True], [False]])
+    accuracy.update(logits=logits, labels=labels, mask=mask)
+    self.assertEqual(accuracy.count, 3)
+    np.testing.assert_allclose(accuracy.compute(), 2 / 3)
+
   def test_vmap_reset_preserves_shape(self):
     n = 3
 
