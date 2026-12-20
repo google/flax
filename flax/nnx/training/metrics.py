@@ -124,6 +124,7 @@ class Average(Metric):
       self.count[...] += values.size
     else:
       # 0 * nan is nan, so drop masked entries instead of zeroing them
+      mask = jnp.broadcast_to(mask, jnp.broadcast_shapes(values.shape, mask.shape))
       self.total[...] += jnp.where(mask, values * mask.astype(values.dtype), 0).sum()
       self.count[...] += mask.sum().astype(self.count.dtype)
 
