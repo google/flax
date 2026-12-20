@@ -37,19 +37,16 @@ To contribute code to Flax on GitHub, follow these steps:
 
    Reference: [Creating a pull request from a fork](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-a-pull-request-from-a-fork).
 
-2. Install [Python >=3.7](https://www.python.org/downloads/).
+2. Install [Python >=3.12](https://www.python.org/downloads/).
 
-3. (Optional) Create a virtual environment or a Docker container. See
-   [`dev/README.md`](https://github.com/google/flax/blob/main/dev/README.md)
-   for details on how to set up a Docker Container. To set up a virtual environment,
-   run the following:
+3. (Optional) Create a virtual environment:
 
    ```bash
-   python3 -m virtualenv env
+   python3 -m venv env
    . env/bin/activate
    ```
 
-   This ensures all your dependencies are installed in this environment.
+   This ensures all dependencies you install with `pip` go into this environment.
 
 4. Clone your local forked Flax repo with `git clone`. Then, install the required packages
    with [PyPi](https://pip.pypa.io/en/stable/cli/pip_install/). This enables you to immediately
