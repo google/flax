@@ -396,7 +396,16 @@ class TraverseItem(Traversal):
       if isinstance(self._key, slice):
         sl = self._key
       else:
-        sl = slice(self._key, self._key + 1)
+        # Normalize negative indices and reject out-of-range ones, matching
+        # iterate and the behavior of lists. Building slice(key, key + 1)
+        # directly turns -1 into an empty selection and silently ignores
+        # out-of-range keys.
+        key = self._key
+        if not -len(inputs) <= key < len(inputs):
+          raise IndexError('tuple index out of range')
+        if key < 0:
+          key += len(inputs)
+        sl = slice(key, key + 1)
       indices = set(range(*sl.indices(len(inputs))))
 
       args = [
