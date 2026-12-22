@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import copy
 import typing as tp
 
 import jax
@@ -230,6 +231,40 @@ class TestVariable(parameterized.TestCase):
     self.assertEqual(
       v.get_metadata('out_sharding'), jax.sharding.PartitionSpec('y')
     )
+
+  def test_deepcopy_keeps_the_variable_type_and_metadata(self):
+    v = nnx.Param(jnp.ones((2, 2)), note='keep me')
+
+    w = copy.deepcopy(v)
+
+    self.assertIsInstance(w, nnx.Param)
+    self.assertIsNot(w, v)
+    self.assertEqual(w.get_metadata('note'), 'keep me')
+    np.testing.assert_array_equal(w[...], v[...])
+
+  def test_deepcopy_of_a_state_keeps_variable_leaves(self):
+    model = nnx.Linear(2, 3, rngs=nnx.Rngs(0))
+
+    state = copy.deepcopy(nnx.state(model))
+
+    leaves = jax.tree.leaves(state, is_leaf=lambda x: isinstance(x, nnx.Variable))
+    self.assertTrue(all(isinstance(x, nnx.Variable) for x in leaves))
+
+  def test_deepcopy_of_a_ref_variable_is_independent(self):
+    v = nnx.Param(jnp.ones(3), ref=True)
+
+    w = copy.deepcopy(v)
+    v[...] = jnp.zeros(3)
+
+    self.assertIsInstance(w, nnx.Param)
+    np.testing.assert_array_equal(w[...], jnp.ones(3))
+
+  def test_deepcopy_keeps_a_shared_variable_shared(self):
+    v = nnx.Param(jnp.ones(2))
+
+    a, b = copy.deepcopy([v, v])
+
+    self.assertIs(a, b)
 
 
 if __name__ == '__main__':
