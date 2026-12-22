@@ -563,6 +563,25 @@ class TestRNN(absltest.TestCase):
     outputs = nnx.RNN(cell)(x)
     self.assertEqual(outputs.dtype, jnp.float16)
 
+  def test_cells_build_with_half_precision_params_by_default(self):
+    # The default recurrent_kernel_init must work for bfloat16 and float16.
+    for cell_cls in (nnx.GRUCell, nnx.OptimizedLSTMCell, nnx.SimpleCell):
+      for dtype in (jnp.bfloat16, jnp.float16):
+        with self.subTest(cell=cell_cls.__name__, dtype=jnp.dtype(dtype).name):
+          cell = cell_cls(
+            in_features=3,
+            hidden_features=4,
+            param_dtype=dtype,
+            rngs=nnx.Rngs(0),
+          )
+          x = jnp.ones((2, 3), dtype=dtype)
+          carry = cell.initialize_carry(x.shape, nnx.Rngs(0))
+
+          _, y = cell(carry, x)
+
+          self.assertEqual(y.shape, (2, 4))
+          self.assertEqual(y.dtype, dtype)
+
   def test_rnn_with_variable_batch_size(self):
     """Test RNN module with variable batch sizes."""
     # Initialize the LSTMCell
