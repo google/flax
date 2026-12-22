@@ -1374,6 +1374,90 @@ class TransformTest(parameterized.TestCase):
     y = model.apply(variables, x)
     self.assertEqual(y.shape, (2, 8))
 
+  def test_remat_scan_metadata_params(self):
+    kernel_init = nn.with_partitioning(
+      nn.initializers.lecun_normal(), ('in', 'out')
+    )
+    x = jnp.ones((2, 4))
+
+    # Single scan level with a single metadata_params mapping.
+    DenseStack = nn.remat_scan(
+      nn.Dense,
+      lengths=(2,),
+      metadata_params={nn.PARTITION_NAME: 'layers'},
+    )
+    layer = DenseStack(4, kernel_init=kernel_init)
+    variables = layer.init(random.key(0), x)
+    kernel = variables['params']['kernel']
+    self.assertIsInstance(kernel, nn.Partitioned)
+    self.assertEqual(kernel.names, ('layers', 'in', 'out'))
+    self.assertEqual(kernel.value.shape, (2, 4, 4))
+    y = layer.apply(variables, x)
+    self.assertEqual(y.shape, (2, 4))
+    grads = jax.grad(lambda v: jnp.sum(layer.apply(v, x)))(variables)
+    self.assertEqual(grads['params']['kernel'].names, ('layers', 'in', 'out'))
+
+    # Nested scan levels with a shared metadata_params mapping.
+    NestedShared = nn.remat_scan(
+      nn.Dense,
+      lengths=(2, 3),
+      metadata_params={nn.PARTITION_NAME: None},
+    )
+    nested_shared = NestedShared(4, kernel_init=kernel_init)
+    vars_shared = nested_shared.init(random.key(0), x)
+    self.assertEqual(
+      vars_shared['params']['kernel'].names, (None, None, 'in', 'out')
+    )
+    self.assertEqual(vars_shared['params']['kernel'].value.shape, (2, 3, 4, 4))
+    grads_shared = jax.grad(lambda v: jnp.sum(nested_shared.apply(v, x)))(
+      vars_shared
+    )
+    self.assertEqual(
+      grads_shared['params']['kernel'].names, (None, None, 'in', 'out')
+    )
+
+    # Nested scan levels with per-level metadata_params sequence.
+    NestedPerLevel = nn.remat_scan(
+      nn.Dense,
+      lengths=(2, 3),
+      metadata_params=(
+        {nn.PARTITION_NAME: 'outer'},
+        {nn.PARTITION_NAME: 'inner'},
+      ),
+    )
+    nested_per_level = NestedPerLevel(4, kernel_init=kernel_init)
+    vars_per_level = nested_per_level.init(random.key(0), x)
+    self.assertEqual(
+      vars_per_level['params']['kernel'].names, ('outer', 'inner', 'in', 'out')
+    )
+    self.assertEqual(
+      vars_per_level['params']['kernel'].value.shape, (2, 3, 4, 4)
+    )
+    grads_per_level = jax.grad(
+      lambda v: jnp.sum(nested_per_level.apply(v, x))
+    )(vars_per_level)
+    self.assertEqual(
+      grads_per_level['params']['kernel'].names, ('outer', 'inner', 'in', 'out')
+    )
+
+    # Mismatched metadata_params sequence length raises ValueError.
+    BadLen = nn.remat_scan(
+      nn.Dense,
+      lengths=(2, 3),
+      metadata_params=({nn.PARTITION_NAME: 'only_one'},),
+    )
+    with self.assertRaisesRegex(ValueError, 'length must match lengths'):
+      BadLen(4, kernel_init=kernel_init).init(random.key(0), x)
+
+    # Non-mapping / non-sequence metadata_params raises TypeError.
+    BadType = nn.remat_scan(
+      nn.Dense,
+      lengths=(2,),
+      metadata_params='layers',  # type: ignore[arg-type]
+    )
+    with self.assertRaisesRegex(TypeError, 'mapping or a sequence of mappings'):
+      BadType(4, kernel_init=kernel_init).init(random.key(0), x)
+
   def test_vjp(self):
     class Bar(nn.Module):
 
