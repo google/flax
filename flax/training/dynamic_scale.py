@@ -15,6 +15,7 @@
 """Dynamic loss scaling for mixed precision gradients."""
 
 import functools
+import operator
 from typing import Any, NamedTuple
 from collections.abc import Callable, Sequence
 
@@ -110,9 +111,11 @@ class DynamicScale(struct.PyTreeNode):
         False.
       axis_name: If an axis is given the gradients will be averaged across
         replicas (default: None). Note, this is only used for pmap and shard
-        map. For SPMD jit, you do not need to manually synchronize. Just make
-        sure that the axes are correctly annotated and XLA:SPMD will insert the
-        necessary collectives.
+        map. Differentiated arguments are treated as replica-varying before
+        differentiation so shard map does not sum replicated-parameter
+        gradients before averaging. For SPMD jit, you do not need to manually
+        synchronize. Just make sure that the axes are correctly annotated and
+        XLA:SPMD will insert the necessary collectives.
 
     Returns:
       A function that takes the same arguments as `fun` and
@@ -128,8 +131,21 @@ class DynamicScale(struct.PyTreeNode):
         return self.scale * aux
 
     grad_fn = jax.value_and_grad(loss_wrapper, argnums, has_aux)
+    if axis_name is not None:
+      try:
+        diff_argnums = (operator.index(argnums),)
+      except TypeError:
+        diff_argnums = tuple(map(operator.index, argnums))
 
     def grad_fn_wrapper(*args):
+      if axis_name is not None:
+        # A replicated-to-varying cast inside grad transposes to psum, which
+        # would sum gradients before pmean. Cast outside differentiation.
+        args = list(args)
+        for i in diff_argnums:
+          args[i] = jax.tree_util.tree_map(
+            lambda x: lax.pcast(x, axis_name, to='varying'), args[i]
+          )
       aux, grad = grad_fn(*args)
       aux = (aux[0] / self.scale, aux[1]) if has_aux else aux / self.scale
 
