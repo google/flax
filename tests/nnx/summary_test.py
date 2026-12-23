@@ -12,10 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import typing as tp
+
+import jax
 import jax.numpy as jnp
+import optax
 from absl.testing import absltest
 
-from flax import nnx
+from flax import nnx, struct
 
 CONSOLE_TEST_KWARGS = dict(force_terminal=False, no_color=True, width=10_000)
 
@@ -354,6 +358,55 @@ class SummaryTest(absltest.TestCase):
     nnx.tabulate(foo, jnp.ones((1, 3)))
 
     self.assertEqual(foo.double(2), 4)
+
+  def test_tabulate_pytree_nodes_in_tuple(self):
+    @struct.dataclass
+    class Batch:
+      a: jax.Array
+
+    class State(tp.NamedTuple):
+      b: jax.Array
+
+    class Foo(nnx.Module):
+      def __call__(self, x, batch, state):
+        return state, x, batch
+
+    table = nnx.tabulate(
+      Foo(),
+      jnp.ones((1, 2)),
+      Batch(a=jnp.ones((3, 4))),
+      State(b=jnp.ones((5, 6))),
+      console_kwargs=CONSOLE_TEST_KWARGS,
+    )
+
+    # inputs: (x, batch, state), outputs: (state, x, batch)
+    self.assertIn('- float32[1,2]', table)
+    self.assertIn('- a: float32[3,4]', table)
+    self.assertIn('- b: float32[5,6]', table)
+    self.assertEqual(table.count('a: float32[3,4]'), 2)
+    self.assertEqual(table.count('b: float32[5,6]'), 2)
+
+  def test_tabulate_rnn(self):
+    rnn = nnx.RNN(nnx.GRUCell(4, 5, rngs=nnx.Rngs(0)))
+    table = nnx.tabulate(
+      rnn, jnp.ones((2, 3, 4)), console_kwargs=CONSOLE_TEST_KWARGS
+    )
+    self.assertIn('initialize_carry', table)
+    self.assertIn('float32[2,3,5]', table)
+
+  def test_tabulate_optimizer_update(self):
+    model = nnx.Linear(2, 3, rngs=nnx.Rngs(0))
+    optimizer = nnx.Optimizer(model, optax.sgd(0.1), wrt=nnx.Param)
+    grads = nnx.grad(lambda m: m(jnp.ones((1, 2))).sum())(model)
+    table = nnx.tabulate(
+      optimizer,
+      model,
+      grads,
+      method='update',
+      console_kwargs=CONSOLE_TEST_KWARGS,
+    )
+    self.assertIn('Optimizer Summary', table)
+    self.assertIn('float32[2,3]', table)
 
 if __name__ == '__main__':
   absltest.main()

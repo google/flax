@@ -612,6 +612,10 @@ def _unflatten_to_simple_structure(
             cursor.append({})
           else:
             cursor.append(None)
+        # Pytree nodes get a None placeholder and namedtuples a list, so pick
+        # the container from the next key before descending into the slot
+        if cursor[key] in (None, []):
+          cursor[key] = [] if isinstance(path[i + 1], int) else {}
       else:
         if key not in cursor:
           next_key = path[i + 1]
