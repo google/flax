@@ -971,7 +971,11 @@ def flip_sequences(
 
     Args:
       inputs: An array of input IDs <int>[batch_size, seq_length].
-      lengths: The length of each sequence <int>[batch_size].
+      seq_lengths: The length of each sequence <int>[batch_size]. If None, the
+        whole time axis is reversed.
+      num_batch_dims: The number of batch dimensions of ``inputs``.
+      time_major: If True, the time axis comes before the batch dimensions,
+        otherwise after them.
 
     Returns:
       An ndarray with the flipped inputs.

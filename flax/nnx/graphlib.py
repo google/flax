@@ -784,7 +784,7 @@ def flatten(  # type: ignore[invalid-annotation]
   """Flattens a graph node into a (graphdef, state) pair.
 
   Args:
-    x: A graph node.
+    node: A graph node.
     ref_index: A mapping from nodes to indexes, defaults to None. If not provided, a new
       empty dictionary is created. This argument can be used to flatten a sequence of graph
       nodes that share references.
@@ -1076,13 +1076,12 @@ def unflatten(  # type: ignore[invalid-annotation]
       traversal, defaults to None. If not provided, a new empty dictionary is
       created. This argument can be used to unflatten a sequence of (graphdef,
       state) pairs that share the same index space.
-    index_ref_cache: A mapping from indexes to existing nodes that can be
-      reused. When an reference is reused, ``GraphNodeImpl.clear`` is called to
-      leave the object in an empty state and then filled by the unflatten
-      process, as a result existing graph nodes are mutated to have the new
-      content/topology specified by the graphdef.
-    copy_variables: If True variables in the state will be copied onto the new
+    outer_index_outer_ref: A mapping from indexes to existing nodes that can be
+      reused, defaults to None.
+    copy_variables: If True variables in the state will be copied onto the
       new structure, else variables will be shared. Default is False.
+    recreate_variables: If True (default), leaves that are not already
+      Variables are wrapped in new Variables. If False, they are used as is.
   """
   if isinstance(state, (State, dict)):
     leaves = _get_sorted_leaves(state)
