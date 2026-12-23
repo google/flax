@@ -186,7 +186,11 @@ def _namedtuple_state_dict(nt) -> dict[str, Any]:
 
 def _restore_namedtuple(xs, state_dict: dict[str, Any]):
   """Rebuild namedtuple from serialized dict."""
-  if set(state_dict.keys()) == {'name', 'fields', 'values'}:
+  nt_keys = set(xs._fields)
+  if (
+    set(state_dict.keys()) == {'name', 'fields', 'values'}
+    and nt_keys != {'name', 'fields', 'values'}
+  ):
     # TODO(jheek): remove backward compatible named tuple restoration early 2022
     state_dict = {
       state_dict['fields'][str(i)]: state_dict['values'][str(i)]
@@ -194,7 +198,6 @@ def _restore_namedtuple(xs, state_dict: dict[str, Any]):
     }
 
   sd_keys = set(state_dict.keys())
-  nt_keys = set(xs._fields)
 
   if sd_keys != nt_keys:
     raise ValueError(
