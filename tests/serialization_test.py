@@ -389,6 +389,19 @@ class SerializationTest(parameterized.TestCase):
     self.assertEqual(type(x1), type(restored_x1))
     self.assertEqual(x1, restored_x1)
 
+  def test_namedtuple_with_legacy_field_names_serialization(self):
+    batch_class = collections.namedtuple('Batch', 'name fields values')
+    batch = batch_class(name='train', fields=('loss', 'accuracy'), values=(1, 2))
+    restored = serialization.from_bytes(
+      batch_class(name='', fields=('', ''), values=(0, 0)),
+      serialization.to_bytes(batch),
+    )
+    self.assertEqual(restored, batch)
+    self.assertEqual(
+      serialization.from_state_dict(batch, serialization.to_state_dict(batch)),
+      batch,
+    )
+
   def test_namedtuple_restore_legacy(self):
     foo_class = collections.namedtuple('Foo', 'a b c')
     x1 = foo_class(a=1, b=2, c=3)
