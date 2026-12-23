@@ -97,6 +97,10 @@ class DynamicScale(struct.PyTreeNode):
   ) -> Callable[..., DynamicScaleResult]:
     """Wrapper around `jax.value_and_grad`.
 
+    When reusing state returned by `jax.vmap`, pass it as a mapped argument
+    and call `value_and_grad` inside the mapped function so that each call
+    receives scalar `scale` and `fin_steps` values.
+
     Args:
       fun: Function to be differentiated. Its arguments at positions specified
         by ``argnums`` should be arrays, scalars, or standard Python containers.
@@ -118,6 +122,12 @@ class DynamicScale(struct.PyTreeNode):
       A function that takes the same arguments as `fun` and
       returns a DynamicScaleResult
     """
+    if jnp.ndim(self.scale) != 0 or jnp.ndim(self.fin_steps) != 0:
+      raise ValueError(
+        'DynamicScale.scale and fin_steps must be scalars. To reuse batched '
+        'state, pass it as a mapped argument to jax.vmap and call '
+        'value_and_grad inside the mapped function.'
+      )
 
     @functools.wraps(fun)
     def loss_wrapper(*args):
