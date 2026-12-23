@@ -374,7 +374,7 @@ def grad(
   guide.
 
   Args:
-    fun: Function to be differentiated. Its arguments at positions specified by
+    f: Function to be differentiated. Its arguments at positions specified by
       ``argnums`` should be arrays, scalars, graph nodes or standard Python
       containers. Argument arrays in the positions specified by ``argnums`` must
       be of inexact (i.e., floating-point or complex) type. It should return a
@@ -382,14 +382,15 @@ def grad(
       ``(1,)`` etc.)
     argnums: Optional, integer or sequence of integers. Specifies which
       positional argument(s) to differentiate with respect to (default 0).
-    has_aux: Optional, bool. Indicates whether ``fun`` returns a pair where the
+    has_aux: Optional, bool. Indicates whether ``f`` returns a pair where the
       first element is considered the output of the mathematical function to be
       differentiated and the second element is auxiliary data. Default False.
-    holomorphic: Optional, bool. Indicates whether ``fun`` is promised to be
+    holomorphic: Optional, bool. Indicates whether ``f`` is promised to be
       holomorphic. If True, inputs and outputs must be complex. Default False.
     allow_int: Optional, bool. Whether to allow differentiating with
       respect to integer valued inputs. The gradient of an integer input will
       have a trivial vector-space dtype (float0). Default False.
+    reduce_axes: Deprecated, do not use.
     graph: If ``True`` (default), uses graph-mode which supports the full
       NNX feature set including shared references and reference semantics.
       If ``False``, uses tree-mode which treats Modules as regular JAX
