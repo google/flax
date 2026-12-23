@@ -1304,8 +1304,40 @@ class Embed(Module):
       raise ValueError('Input type must be an integer or unsigned integer.')
     # Use take because fancy indexing numpy arrays with JAX indices does not
     # work correctly.
+    embedding = self.embedding[...]
+    src_dtype = jnp.asarray(embedding).dtype
+    dst_dtype = src_dtype if self.dtype is None else jnp.dtype(self.dtype)
+    promote_after_take = (
+      self.num_embeddings != 1
+      and getattr(self.promote_dtype, '__func__', self.promote_dtype)
+      is dtypes.promote_dtype
+      and (
+        src_dtype == dst_dtype
+        or (
+          jnp.issubdtype(src_dtype, jnp.floating)
+          and jnp.issubdtype(dst_dtype, jnp.floating)
+          and jnp.finfo(src_dtype).nmant >= jnp.finfo(dst_dtype).nmant
+          and jnp.finfo(src_dtype).nexp >= jnp.finfo(dst_dtype).nexp
+        )
+      )
+    )
+    if promote_after_take:
+      if out_sharding is not None:
+        # Use auto_axes to handle out_sharding as jnp.take does not support it.
+        def take_fn(embedding, inputs):
+          out = jnp.take(embedding, inputs, axis=0)
+          (out,) = self.promote_dtype((out,), dtype=self.dtype, inexact=False)
+          return out
+
+        sharded_take = jax.sharding.auto_axes(out_sharding=out_sharding)(
+          take_fn
+        )
+        return sharded_take(embedding, inputs)
+      out = jnp.take(embedding, inputs, axis=0)
+      (out,) = self.promote_dtype((out,), dtype=self.dtype, inexact=False)
+      return out
     (embedding,) = self.promote_dtype(
-      (self.embedding[...],), dtype=self.dtype, inexact=False
+      (embedding,), dtype=self.dtype, inexact=False
     )
     if self.num_embeddings == 1:
       return jnp.broadcast_to(embedding, inputs.shape + (self.features,))
