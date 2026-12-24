@@ -557,8 +557,8 @@ class LayerNorm(Module):
       Normalized inputs (the same shape as inputs).
     """
     # Promote dtypes for input and all Variables
-    scale = self.scale[...] if self.scale else None
-    bias = self.bias[...] if self.bias else None
+    scale = self.scale[...] if self.scale is not None else None
+    bias = self.bias[...] if self.bias is not None else None
     x, scale, bias = self.promote_dtype(
       (x, scale, bias), dtype=self.dtype
     )
@@ -691,7 +691,7 @@ class RMSNorm(Module):
       Normalized inputs (the same shape as inputs).
     """
     # Promote dtypes for input and all Variables
-    scale = self.scale[...] if self.scale else None
+    scale = self.scale[...] if self.scale is not None else None
     x, scale = self.promote_dtype(
       (x, scale), dtype=self.dtype
     )
@@ -905,8 +905,8 @@ class GroupNorm(Module):
       mask = mask.reshape(mask.shape[:-1] + (self.num_groups, self.group_size))
 
     # Promote dtypes for input and all Variables
-    scale = self.scale[...] if self.scale else None
-    bias = self.bias[...] if self.bias else None
+    scale = self.scale[...] if self.scale is not None else None
+    bias = self.bias[...] if self.bias is not None else None
     x, scale, bias = self.promote_dtype(
       (x, scale, bias), dtype=self.dtype
     )
@@ -1223,8 +1223,8 @@ class InstanceNorm(Module):
     reduction_axes = [i for i in range(1, x.ndim) if i not in feature_axes]
 
     # Promote dtypes for input and all Variables
-    scale = self.scale[...] if self.scale else None
-    bias = self.bias[...] if self.bias else None
+    scale = self.scale[...] if self.scale is not None else None
+    bias = self.bias[...] if self.bias is not None else None
     x, scale, bias = self.promote_dtype(
       (x, scale, bias), dtype=self.dtype
     )
