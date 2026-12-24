@@ -283,6 +283,17 @@ class TestMetrics(parameterized.TestCase):
       )
     )
 
+  @parameterized.product(dtype=[jnp.float16, jnp.bfloat16], with_mask=[True, False])
+  def test_average_low_precision_reduction(self, dtype, with_mask):
+    average = nnx.metrics.Average()
+    # More than float16 can hold, and not exactly representable in bfloat16.
+    values = jnp.ones((65537,), dtype=dtype)
+    mask = jnp.ones_like(values) if with_mask else None
+    average.update(values=values, mask=mask)
+    self.assertEqual(average.total[...], values.size)
+    self.assertEqual(average.count[...], values.size)
+    self.assertEqual(average.compute(), 1.0)
+
   def test_average_mask_skips_nonfinite(self):
     # a padded position can hold nan or inf (e.g. a loss over -inf logits);
     # the mask must keep it out of the total
