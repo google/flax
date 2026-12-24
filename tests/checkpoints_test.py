@@ -229,6 +229,17 @@ class CheckpointsTest(parameterized.TestCase):
           checkpoints.restore_checkpoint(tmp_dir, target=None, step=step)
 
   @parameterized.parameters({'use_orbax': True}, {'use_orbax': False})
+  def test_keep_every_n_steps_from_step_zero(self, use_orbax):
+    config.update('flax_use_orbax_checkpointing', use_orbax)
+    tmp_dir = self.create_tempdir().full_path
+    test_object = {'a': np.array([1, 2, 3], np.int32)}
+    for step in range(0, 45, 5):
+      checkpoints.save_checkpoint(
+        tmp_dir, test_object, step=step, keep=1, keep_every_n_steps=10
+      )
+    self.assertEqual(checkpoints.available_steps(tmp_dir), [0, 10, 20, 30, 40])
+
+  @parameterized.parameters({'use_orbax': True}, {'use_orbax': False})
   def test_save_restore_checkpoints_w_float_steps(self, use_orbax):
     config.update('flax_use_orbax_checkpointing', use_orbax)
     tmp_dir = self.create_tempdir().full_path
