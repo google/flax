@@ -934,13 +934,31 @@ class GroupNorm(Module):
       self.epsilon,
     )
 
+
+def _call_with_normalized_params(layer, normalize, /, *args, **kwargs):
+  """Call the layer with temporary weights and keep its other state updates."""
+  graphdef, params, state = nnx.split(layer, nnx.Param, ...)
+  normalized = nnx.merge(graphdef, nnx.map_state(normalize, params), state)
+  out = normalized(*args, **kwargs)
+
+  # Variables are shared, but assignments like self.count += 1 on an array
+  # replace the attribute on the temporary layer.
+  before = dict(nnx.to_flat_state(state))
+  updates = nnx.state(
+    normalized,
+    lambda path, v: not isinstance(v, nnx.Param) and before.get(path) is not v,
+  )
+  if updates:
+    nnx.update(layer, updates)
+  return out
+
+
 class WeightNorm(nnx.Module):
   """L2 weight normalization (https://arxiv.org/abs/1602.07868).
 
-  Weight normalization normalizes the weight params so that the l2-norm of
-  the matrix is equal to 1. This is implemented as a layer wrapper where
-  each wrapped layer will have its params l2-normalized before computing
-  its ``__call__`` output.
+  The wrapped layer uses L2-normalized weights for each forward pass,
+  optionally multiplied by a learned scale. The stored parameters retain
+  their unnormalized values for optimization.
 
   Example usage::
 
@@ -967,9 +985,10 @@ class WeightNorm(nnx.Module):
     >>> y.shape
     (5, 4)
 
-    >>> w = model.normed_linear.layer_instance.kernel[...]
-    >>> col_norms = np.linalg.norm(np.array(w), axis=0)
-    >>> np.testing.assert_allclose(col_norms, np.ones(4))
+    >>> # With zero bias, the identity input gives the effective kernel.
+    >>> w = model(jax.numpy.eye(8))
+    >>> col_norms = np.linalg.norm(w, axis=0)
+    >>> np.testing.assert_allclose(col_norms, np.ones(4), rtol=1e-6)
 
   Args:
     layer_instance: The layer instance to wrap.
@@ -1023,9 +1042,9 @@ class WeightNorm(nnx.Module):
         if self.variable_filter(path, param)
       })
 
-  def _weightnorm_inplace(self, path, param):
+  def _weightnorm(self, path, param):
     if not self.variable_filter(path, param):
-      return
+      return param
 
     if self.feature_axes is None:
       feature_axes = ()
@@ -1036,7 +1055,7 @@ class WeightNorm(nnx.Module):
         i for i in range(param.ndim) if i not in feature_axes
       )
 
-    value_bar = _l2_normalize(param, axis=reduction_axes, eps=self.epsilon)
+    value_bar = _l2_normalize(param[...], axis=reduction_axes, eps=self.epsilon)
 
     if self.use_scale:
       if path not in self.scales:
@@ -1058,7 +1077,7 @@ class WeightNorm(nnx.Module):
       cast_args.append(scale_value)
 
     final_dtype = dtypes.canonicalize_dtype(*cast_args, dtype=self.dtype)
-    param.set_value(jnp.asarray(value_bar, final_dtype))
+    return param.replace(jnp.asarray(value_bar, final_dtype))
 
   def __call__(self, x: Array, *args, **kwargs) -> Array:
     """Compute the l2-norm of the weights in ``self.layer_instance``
@@ -1074,11 +1093,9 @@ class WeightNorm(nnx.Module):
     Returns:
       Output of the layer using l2-normalized weights.
     """
-    state = nnx.state(self.layer_instance)
-    for path, param in nnx.to_flat_state(state):
-      self._weightnorm_inplace(path, param)
-
-    return self.layer_instance(x, *args, **kwargs)  # type: ignore
+    return _call_with_normalized_params(
+      self.layer_instance, self._weightnorm, x, *args, **kwargs
+    )
 
 class InstanceNorm(Module):
   """Instance normalization (https://arxiv.org/abs/1607.08022v3).
@@ -1260,21 +1277,14 @@ class SpectralNorm(Module):
   - https://arxiv.org/abs/1805.08318
   - https://arxiv.org/abs/1809.11096
 
-  Spectral normalization normalizes the weight params so that the spectral
-  norm of the matrix is equal to 1. This is implemented as a layer wrapper
-  where each wrapped layer will have its params spectral normalized before
-  computing its ``__call__`` output.
+  The wrapped layer uses weights divided by their estimated spectral
+  norms for each forward pass. The stored parameters retain their
+  unnormalized values for optimization.
 
   .. note::
-    The initialized variables dict will contain, in addition to a 'params'
-    collection, a separate 'batch_stats' collection that will contain a
-    ``u`` vector and ``sigma`` value, which are intermediate values used
-    when performing spectral normalization. During training, we pass in
-    ``update_stats=True`` so that ``u`` and ``sigma`` are updated with
-    the most recently computed values using power iteration. This will
-    help the power iteration method approximate the true singular value
-    more accurately over time. During eval, we pass in ``update_stats=False``
-    to ensure we get deterministic behavior from the model.
+    With ``update_stats=True``, each call saves the power iteration vector
+    ``u`` and estimated spectral norm ``sigma`` in ``batch_stats``. Pass
+    ``update_stats=False`` during evaluation to leave these values unchanged.
 
   Example usage::
 
@@ -1308,8 +1318,8 @@ class SpectralNorm(Module):
       higher-order tensors in their leading dimensions. Setting this flag to
       True will instead throw an error if a weight tensor with dimension greater
       than 2 is used by the layer.
-    update_stats: if True, the stored batch statistics will be
-      used instead of computing the batch statistics on the input.
+    update_stats: if True, store the updated power iteration vector and
+      estimated spectral norm.
     rngs: rng key.
   """
 
@@ -1404,17 +1414,18 @@ class SpectralNorm(Module):
       error_msg="""No `update_stats` argument was provided to SpectralNorm
         as either a __call__ argument or __init__ argument.""",
     )
-    state = nnx.state(self.layer_instance, nnx.Param)
-    for path, param in nnx.to_flat_state(state):
-      self._spectral_normalize_inplace(path, param, update_stats=update_stats)
-    return self.layer_instance(x)
+    return _call_with_normalized_params(
+      self.layer_instance,
+      lambda path, value: self._spectral_normalize(path, value, update_stats),
+      x,
+    )
 
-  def _spectral_normalize_inplace(self, path, orig_param, update_stats):
-    param = orig_param
+  def _spectral_normalize(self, path, orig_param, update_stats):
+    if orig_param.ndim <= 1 or self.n_steps < 1:
+      return orig_param
+    param = orig_param[...]
     param_shape = param.shape
-    if param.ndim <= 1 or self.n_steps < 1:
-      return
-    elif param.ndim > 2:
+    if param.ndim > 2:
       if self.error_on_non_matrix:
         raise ValueError(
           f'Layer instance parameter is {param.ndim}D but error_on_non_matrix is True'
@@ -1454,4 +1465,4 @@ class SpectralNorm(Module):
       self.batch_stats[path_sigma][...] = sigma
 
     dtype = dtypes.canonicalize_dtype(param, u, v, sigma, dtype=self.dtype)
-    orig_param[...] = jnp.asarray(param, dtype)
+    return orig_param.replace(jnp.asarray(param, dtype))
