@@ -348,6 +348,15 @@ class SerializationTest(parameterized.TestCase):
       )
       self.assertEqual(x, restored_x)
 
+  @parameterized.parameters(True, False)
+  def test_structured_dtype_serialization_rejected(self, align):
+    dtype = np.dtype([('index', 'i4'), ('score', 'f4')], align=align)
+    arr = np.array([(1, 2.0)], dtype=dtype)
+    with self.assertRaisesRegex(
+      ValueError, 'Object and structured dtypes not supported'
+    ):
+      serialization.to_bytes(arr)
+
   def test_restore_chunked(self):
     old_chunksize = serialization.MAX_CHUNK_SIZE
     serialization.MAX_CHUNK_SIZE = 91 * 8
