@@ -603,5 +603,45 @@ class TestLinenConsistency(parameterized.TestCase):
     )
 
 
+class TestStrictDtypePromotion(parameterized.TestCase):
+  @parameterized.parameters(jnp.float16, jnp.bfloat16, jnp.float64)
+  def test_normalization_layers_strict_promotion(self, dtype):
+    with jax.enable_x64(dtype == jnp.float64):
+      x = jnp.arange(8, dtype=dtype).reshape(2, 4)
+      layers = [
+        nnx.LayerNorm(4, dtype=dtype, param_dtype=dtype, rngs=nnx.Rngs(0)),
+        nnx.RMSNorm(4, dtype=dtype, param_dtype=dtype, rngs=nnx.Rngs(0)),
+        nnx.GroupNorm(
+          4, num_groups=2, dtype=dtype, param_dtype=dtype, rngs=nnx.Rngs(0)
+        ),
+        nnx.BatchNorm(4, dtype=dtype, param_dtype=dtype, rngs=nnx.Rngs(0)),
+      ]
+      linen_layernorm = linen.LayerNorm(dtype=dtype, param_dtype=dtype)
+      linen_params = linen_layernorm.init(jax.random.key(0), x)
+      linen_batchnorm = linen.BatchNorm(
+        dtype=dtype, param_dtype=dtype, use_running_average=False
+      )
+      linen_bn_params = linen_batchnorm.init(jax.random.key(0), x)
+      with jax.numpy_dtype_promotion('strict'):
+        for layer in layers:
+          self.assertEqual(layer(x).dtype, jnp.dtype(dtype))
+        self.assertEqual(
+          linen_layernorm.apply(linen_params, x).dtype, jnp.dtype(dtype)
+        )
+        y, updates = linen_batchnorm.apply(
+          linen_bn_params, x, mutable=['batch_stats']
+        )
+        self.assertEqual(y.dtype, jnp.dtype(dtype))
+      # BatchNorm running statistics keep at least float32 precision, and
+      # float64 in float64 training, instead of always float32 storage.
+      expected_stats_dtype = (
+        jnp.float64 if dtype == jnp.float64 else jnp.float32
+      )
+      self.assertEqual(layers[-1].mean[...].dtype, expected_stats_dtype)
+      self.assertEqual(
+        updates['batch_stats']['mean'].dtype, expected_stats_dtype
+      )
+
+
 if __name__ == '__main__':
   absltest.main()

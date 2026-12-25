@@ -57,6 +57,43 @@ def _abs_sq(x):
     return lax.square(x)
 
 
+def _explicit_promote_types(*dtypes):
+  """Promotes dtypes like ``jnp.promote_types`` without implicit promotion.
+
+  ``jnp.promote_types`` follows the active dtype promotion mode, so under
+  strict promotion it raises for pairs such as (float16, float32) even when
+  the promotion is an intentional internal upcast. This helper picks the
+  same result for the inexact dtypes normalization layers mix, so callers can
+  cast explicitly instead.
+  """
+  dtypes = [jnp.dtype(dtype) for dtype in dtypes if dtype is not None]
+  if any(dtype.kind == 'c' for dtype in dtypes):
+    component_size = max(
+      dtype.itemsize // 2 if dtype.kind == 'c' else dtype.itemsize
+      for dtype in dtypes
+      if dtype.kind in 'cf'
+    )
+    return jnp.complex128 if component_size > 4 else jnp.complex64
+  float_dtypes = [dtype for dtype in dtypes if dtype.kind == 'f']
+  if not float_dtypes:
+    return jnp.float32
+  if len({dtype.name for dtype in float_dtypes}) > 1 and all(
+    dtype.itemsize <= 2 for dtype in float_dtypes
+  ):
+    # e.g. float16 with bfloat16 promotes to float32.
+    return jnp.float32
+  return max(float_dtypes, key=lambda dtype: dtype.itemsize)
+
+
+def _update_running_average(current, new_value, momentum):
+  """EMA update with explicit casts, preserving the storage dtype."""
+  compute_dtype = _explicit_promote_types(current.dtype, new_value.dtype)
+  updated = momentum * jnp.asarray(current, compute_dtype) + (
+    1 - momentum
+  ) * jnp.asarray(new_value, compute_dtype)
+  return jnp.asarray(updated, current.dtype)
+
+
 def _compute_stats(
     x: Array,
     axes: Axes,
@@ -109,7 +146,7 @@ def _compute_stats(
   # promote x to at least float32, this avoids half precision computation
   # but preserves double or complex floating points
   if force_float32_reductions:
-    dtype = jnp.promote_types(dtype, jnp.float32)
+    dtype = _explicit_promote_types(dtype, jnp.float32)
   if isinstance(x, jax.Array):
     x = x.astype(dtype)
   else:
@@ -202,26 +239,38 @@ def _normalize(
 
   mean = jnp.expand_dims(mean, reduction_axes)
   var = jnp.expand_dims(var, reduction_axes)
-  y = x - mean
-  mul = lax.rsqrt(var + epsilon)
   args = [x]
+  scale = None
   if use_scale:
     scale = mdl.param(
       'scale', scale_init, reduced_feature_shape, param_dtype
     ).reshape(feature_shape)
     if not force_float32_reductions:
       scale = jnp.asarray(scale, param_dtype)
-    mul *= scale
     args.append(scale)
-  y *= mul
+  bias = None
   if use_bias:
     bias = mdl.param(
       'bias', bias_init, reduced_feature_shape, param_dtype
     ).reshape(feature_shape)
     if not force_float32_reductions:
       bias = jnp.asarray(bias, param_dtype)
-    y += bias
     args.append(bias)
+  # Cast explicitly to the statistics dtype (at least float32) instead of
+  # relying on implicit promotion, which strict promotion rejects. The
+  # output dtype still comes from the original arguments below.
+  compute_dtype = _explicit_promote_types(
+    x.dtype, mean.dtype, var.dtype,
+    None if scale is None else scale.dtype,
+    None if bias is None else bias.dtype,
+  )
+  y = jnp.asarray(x, compute_dtype) - jnp.asarray(mean, compute_dtype)
+  mul = lax.rsqrt(jnp.asarray(var, compute_dtype) + epsilon)
+  if scale is not None:
+    mul *= jnp.asarray(scale, compute_dtype)
+  y *= mul
+  if bias is not None:
+    y += jnp.asarray(bias, compute_dtype)
   dtype = dtypes.canonicalize_dtype(*args, dtype=dtype)
   return jnp.asarray(y, dtype)
 
@@ -360,7 +409,12 @@ class BatchNorm(Module):
         'mean',
         lambda s: jnp.zeros(
             s,
-            jnp.float32 if self.force_float32_reductions else self.param_dtype,
+            _explicit_promote_types(
+              self.dtype if self.dtype is not None else self.param_dtype,
+              jnp.float32,
+            )
+            if self.force_float32_reductions
+            else self.param_dtype,
         ),
         feature_shape,
     )
@@ -369,7 +423,12 @@ class BatchNorm(Module):
         'var',
         lambda s: jnp.ones(
             s,
-            jnp.float32 if self.force_float32_reductions else self.param_dtype,
+            _explicit_promote_types(
+              self.dtype if self.dtype is not None else self.param_dtype,
+              jnp.float32,
+            )
+            if self.force_float32_reductions
+            else self.param_dtype,
         ),
         feature_shape,
     )
@@ -398,10 +457,12 @@ class BatchNorm(Module):
       )
 
       if not self.is_initializing():
-        ra_mean.value = (
-          self.momentum * ra_mean.value + (1 - self.momentum) * mean
+        ra_mean.value = _update_running_average(
+          ra_mean.value, mean, self.momentum
         )
-        ra_var.value = self.momentum * ra_var.value + (1 - self.momentum) * var
+        ra_var.value = _update_running_average(
+          ra_var.value, var, self.momentum
+        )
 
     return _normalize(
       self,

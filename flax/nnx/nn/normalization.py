@@ -47,6 +47,43 @@ def _abs_sq(x):
     return lax.square(x)
 
 
+def _explicit_promote_types(*dtypes):
+  """Promotes dtypes like ``jnp.promote_types`` without implicit promotion.
+
+  ``jnp.promote_types`` follows the active dtype promotion mode, so under
+  strict promotion it raises for pairs such as (float16, float32) even when
+  the promotion is an intentional internal upcast. This helper picks the
+  same result for the inexact dtypes normalization layers mix, so callers can
+  cast explicitly instead.
+  """
+  dtypes = [jnp.dtype(dtype) for dtype in dtypes if dtype is not None]
+  if any(dtype.kind == 'c' for dtype in dtypes):
+    component_size = max(
+      dtype.itemsize // 2 if dtype.kind == 'c' else dtype.itemsize
+      for dtype in dtypes
+      if dtype.kind in 'cf'
+    )
+    return jnp.complex128 if component_size > 4 else jnp.complex64
+  float_dtypes = [dtype for dtype in dtypes if dtype.kind == 'f']
+  if not float_dtypes:
+    return jnp.float32
+  if len({dtype.name for dtype in float_dtypes}) > 1 and all(
+    dtype.itemsize <= 2 for dtype in float_dtypes
+  ):
+    # e.g. float16 with bfloat16 promotes to float32.
+    return jnp.float32
+  return max(float_dtypes, key=lambda dtype: dtype.itemsize)
+
+
+def _update_running_average(current, new_value, momentum):
+  """EMA update with explicit casts, preserving the storage dtype."""
+  compute_dtype = _explicit_promote_types(current.dtype, new_value.dtype)
+  updated = momentum * jnp.asarray(current, compute_dtype) + (
+    1 - momentum
+  ) * jnp.asarray(new_value, compute_dtype)
+  return jnp.asarray(updated, current.dtype)
+
+
 def _compute_stats(
   x: Array,
   axes: Axes,
@@ -94,7 +131,7 @@ def _compute_stats(
     dtype = jnp.result_type(x)
   # promote x to at least float32, this avoids half precision computation
   # but preserves double or complex floating points
-  dtype = jnp.promote_types(dtype, jnp.float32)
+  dtype = _explicit_promote_types(dtype, jnp.float32)
   x = jnp.asarray(x, dtype)
   axes = _canonicalize_axes(x.ndim, axes)
 
@@ -167,18 +204,28 @@ def _normalize(
   feature_shape = [1] * x.ndim
   for ax in feature_axes:
     feature_shape[ax] = x.shape[ax]
-  y = x - mean
-  mul = lax.rsqrt(var + epsilon)
   args = [x]
   if scale is not None:
     scale = scale.reshape(feature_shape)
-    mul *= scale
     args.append(scale)
-  y *= mul
   if bias is not None:
     bias = bias.reshape(feature_shape)
-    y += bias
     args.append(bias)
+  # Cast explicitly to the statistics dtype (at least float32) instead of
+  # relying on implicit promotion, which strict promotion rejects. The
+  # output dtype still comes from the original arguments below.
+  compute_dtype = _explicit_promote_types(
+    x.dtype, mean.dtype, var.dtype,
+    None if scale is None else scale.dtype,
+    None if bias is None else bias.dtype,
+  )
+  y = jnp.asarray(x, compute_dtype) - jnp.asarray(mean, compute_dtype)
+  mul = lax.rsqrt(jnp.asarray(var, compute_dtype) + epsilon)
+  if scale is not None:
+    mul *= jnp.asarray(scale, compute_dtype)
+  y *= mul
+  if bias is not None:
+    y += jnp.asarray(bias, compute_dtype)
   dtype = dtypes.canonicalize_dtype(*args, dtype=dtype)
   return jnp.asarray(y, dtype)
 
@@ -309,8 +356,14 @@ class BatchNorm(Module):
     scale_metadata: tp.Mapping[str, tp.Any] = MappingProxyType({}),
   ):
     feature_shape = (num_features,)
-    self.mean = nnx.BatchStat(jnp.zeros(feature_shape, jnp.float32))
-    self.var = nnx.BatchStat(jnp.ones(feature_shape, jnp.float32))
+    # Running statistics use the same at-least-float32 dtype as the batch
+    # statistics, so float64 training does not write float64 values into
+    # float32 storage.
+    stats_dtype = _explicit_promote_types(
+      dtype if dtype is not None else param_dtype, jnp.float32
+    )
+    self.mean = nnx.BatchStat(jnp.zeros(feature_shape, stats_dtype))
+    self.var = nnx.BatchStat(jnp.ones(feature_shape, stats_dtype))
 
     self.scale: nnx.Param[jax.Array] | None
     if use_scale:
@@ -402,10 +455,10 @@ class BatchNorm(Module):
         stop_gradient = lambda x: x
 
       self.mean[...] = stop_gradient(
-        self.momentum * self.mean[...] + (1 - self.momentum) * mean
+        _update_running_average(self.mean[...], mean, self.momentum)
       )
       self.var[...] = stop_gradient(
-        self.momentum * self.var[...] + (1 - self.momentum) * var
+        _update_running_average(self.var[...], var, self.momentum)
       )
 
     return _normalize(
