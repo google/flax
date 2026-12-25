@@ -250,7 +250,7 @@ def _ndarray_to_bytes(arr) -> bytes:
   """Save ndarray to simple msgpack encoding."""
   if isinstance(arr, jax.Array):
     arr = np.array(arr)
-  if arr.dtype.hasobject or arr.dtype.isalignedstruct:
+  if arr.dtype.hasobject or arr.dtype.fields is not None:
     raise ValueError(
       'Object and structured dtypes not supported '
       'for serialization of ndarrays.'
