@@ -42,7 +42,7 @@ import jax.tree_util as jtu
 
 Array = Union[jax.Array, Any]
 PRNGKey = jax.Array
-RNGSequences = dict[str, PRNGKey]
+RNGSequences = Mapping[str, PRNGKey]
 Dtype = Union[jax.typing.DTypeLike, Any]
 Shape = Sequence[int]
 K = TypeVar('K')
