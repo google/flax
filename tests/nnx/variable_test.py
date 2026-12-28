@@ -231,6 +231,16 @@ class TestVariable(parameterized.TestCase):
       v.get_metadata('out_sharding'), jax.sharding.PartitionSpec('y')
     )
 
+  def test_variable_name_from_type_duplicate_name(self):
+    class DuplicateName(nnx.Variable):
+      pass
+
+    nnx.variable_name_from_type(DuplicateName, allow_register=True)
+
+    Other = type('DuplicateName', (nnx.Variable,), {})
+    with self.assertRaisesRegex(ValueError, 'Name DuplicateName is already'):
+      nnx.variable_name_from_type(Other, allow_register=True)
+
 
 if __name__ == '__main__':
   absltest.main()
