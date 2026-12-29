@@ -32,7 +32,7 @@ batch_size: int = 64
 epochs: int = 20
 
 
-dataset = load_dataset('mnist')
+dataset = load_dataset('ylecun/mnist')
 X_train = np.array(np.stack(dataset['train']['image']), dtype=np.uint8)
 X_test = np.array(np.stack(dataset['test']['image']), dtype=np.uint8)
 # Now binarize data

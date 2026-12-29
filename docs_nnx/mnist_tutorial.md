@@ -42,7 +42,7 @@ train_steps = 1200
 eval_every = 200
 batch_size = 32
 
-dataset = load_dataset('mnist')
+dataset = load_dataset('ylecun/mnist')
 train_ds = dataset['train'].shuffle(seed=0)
 test_ds = dataset['test']
 
