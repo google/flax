@@ -158,7 +158,7 @@ class Welford(Metric):
     Statistics(mean=Array(2.5, dtype=float32), standard_error_of_mean=Array(0.559017, dtype=float32), standard_deviation=Array(1.118034, dtype=float32))
     >>> metrics.update(values=batch_loss2)
     >>> metrics.compute()
-    Statistics(mean=Array(2., dtype=float32), standard_error_of_mean=Array(0.43301272, dtype=float32), standard_deviation=Array(1.2247449, dtype=float32))
+    Statistics(mean=Array(2., dtype=float32), standard_error_of_mean=Array(0.4330127, dtype=float32), standard_deviation=Array(1.2247449, dtype=float32))
     >>> metrics.reset()
     >>> metrics.compute()
     Statistics(mean=Array(0., dtype=float32), standard_error_of_mean=Array(nan, dtype=float32), standard_deviation=Array(nan, dtype=float32))
@@ -197,6 +197,13 @@ class Welford(Metric):
     if self.argname not in kwargs:
       raise TypeError(f"Expected keyword argument '{self.argname}'")
     values: tp.Union[int, float, jax.Array] = kwargs[self.argname]
+    # A low-precision batch can round the mean or overflow the sum of squared
+    # deviations before either reaches the float32 state.
+    if not isinstance(values, (int, float)) and values.dtype in (
+      jnp.float16,
+      jnp.bfloat16,
+    ):
+      values = values.astype(jnp.float32)
     count = 1 if isinstance(values, (int, float)) else values.size
     original_count = self.count[...]
     self.count[...] += count
