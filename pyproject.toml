@@ -56,6 +56,8 @@ testing = [
     # WMT/LM1B examples
     "sentencepiece==0.2.0; python_version<'3.13'",  # Segfault/vocab-size bug in 0.2.1+
     "sentencepiece!=0.2.1; python_version>='3.13' and python_version<'3.15'",
+    # Remove once TensorFlow ships tensorflow/tensorflow#131183.
+    "numpy<2.6; python_version<'3.14'",
     "tensorflow_text>=2.11.0; platform_system!='Darwin' and python_version < '3.13'",
     "tensorflow_datasets; python_version<'3.15'",
     "tensorflow>=2.20.0; python_version>='3.13' and python_version<'3.14'",
