@@ -127,7 +127,7 @@ from datasets import load_dataset
 :tags: [skip-execution]
 
 def get_dataset_hf():
-    mnist = load_dataset("mnist")
+    mnist = load_dataset("ylecun/mnist")
 
     ds = {}
 

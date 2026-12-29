@@ -47,7 +47,7 @@ In the previous [MNIST Example](https://flax.readthedocs.io/en/stable/mnist_tuto
 ```python outputId="5fcff9ba-9886-4563-9bde-6e608f3c7d21"
 from datasets import load_dataset
 
-splits = load_dataset('mnist')
+splits = load_dataset('ylecun/mnist')
 train_ds = splits['train'].shuffle(seed=0)
 test_ds = splits['test']
 isinstance(splits, dict)
