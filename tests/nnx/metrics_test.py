@@ -61,6 +61,18 @@ class TestMetrics(parameterized.TestCase):
         computed.standard_error_of_mean, expected.standard_error_of_mean
     )
 
+  @parameterized.parameters(
+    (jnp.float16, [0, 400], 200, 200),  # The batch M2 overflows float16.
+    (jnp.bfloat16, [256, 258], 257, 1),  # The mean rounds to 256 in bfloat16.
+  )
+  def test_welford_low_precision(self, dtype, values, mean, std):
+    metric = nnx.metrics.Welford()
+    metric.update(values=jnp.array(values, dtype=dtype))
+    stats = metric.compute()
+    self.assertEqual(stats.mean, mean)
+    self.assertEqual(stats.standard_deviation, std)
+    np.testing.assert_allclose(stats.standard_error_of_mean, std / np.sqrt(2))
+
   def test_welford_large(self):
     values = jax.random.normal(jax.random.key(0), (5, 2)) + 1e16
 
