@@ -414,5 +414,146 @@ class TestLayersParamsMetadata(parameterized.TestCase):
         self.assertEqual(param.out_sharding, out_sharding[:le])
 
 
+class TestPreferredElementTypeBias(parameterized.TestCase):
+
+  def test_nnx_strict_dtype_promotion_with_preferred_element_type(self):
+    x_2d = jnp.ones((2, 4), dtype=jnp.bfloat16)
+    x_3d = jnp.ones((2, 5, 4), dtype=jnp.bfloat16)
+    layers = [
+      (
+        nnx.Linear(
+          4,
+          3,
+          dtype=jnp.bfloat16,
+          preferred_element_type=jnp.float32,
+          rngs=nnx.Rngs(0),
+        ),
+        x_2d,
+      ),
+      (
+        nnx.LinearGeneral(
+          4,
+          3,
+          dtype=jnp.bfloat16,
+          preferred_element_type=jnp.float32,
+          rngs=nnx.Rngs(0),
+        ),
+        x_2d,
+      ),
+      (
+        nnx.Einsum(
+          'bi,io->bo',
+          (4, 3),
+          (3,),
+          dtype=jnp.bfloat16,
+          preferred_element_type=jnp.float32,
+          rngs=nnx.Rngs(0),
+        ),
+        x_2d,
+      ),
+      (
+        nnx.Conv(
+          4,
+          3,
+          kernel_size=(3,),
+          dtype=jnp.bfloat16,
+          preferred_element_type=jnp.float32,
+          rngs=nnx.Rngs(0),
+        ),
+        x_3d,
+      ),
+      (
+        nnx.ConvTranspose(
+          4,
+          3,
+          kernel_size=(3,),
+          dtype=jnp.bfloat16,
+          preferred_element_type=jnp.float32,
+          rngs=nnx.Rngs(0),
+        ),
+        x_3d,
+      ),
+    ]
+    with jax.numpy_dtype_promotion('strict'):
+      for layer, x in layers:
+        y = layer(x)
+        self.assertEqual(y.dtype, jnp.float32)
+
+  def test_nnx_narrowing_preferred_element_type_preserved_with_bias(self):
+    x = jnp.ones((2, 4), dtype=jnp.float32)
+    layers = [
+      nnx.Linear(
+        4,
+        3,
+        dtype=jnp.float32,
+        preferred_element_type=jnp.bfloat16,
+        rngs=nnx.Rngs(0),
+      ),
+      nnx.LinearGeneral(
+        4,
+        3,
+        dtype=jnp.float32,
+        preferred_element_type=jnp.bfloat16,
+        rngs=nnx.Rngs(0),
+      ),
+      nnx.Einsum(
+        'bi,io->bo',
+        (4, 3),
+        (3,),
+        dtype=jnp.float32,
+        preferred_element_type=jnp.bfloat16,
+        rngs=nnx.Rngs(0),
+      ),
+    ]
+    for layer in layers:
+      y = layer(x)
+      self.assertEqual(y.dtype, jnp.bfloat16)
+
+  def test_linen_strict_dtype_promotion_with_preferred_element_type(self):
+    key = jax.random.key(0)
+    x_2d = jnp.ones((2, 4), dtype=jnp.bfloat16)
+    x_3d = jnp.ones((2, 5, 4), dtype=jnp.bfloat16)
+    dot_f32 = partial(jax.lax.dot_general, preferred_element_type=jnp.float32)
+    conv_f32 = partial(
+      jax.lax.conv_general_dilated, preferred_element_type=jnp.float32
+    )
+    cases = [
+      (linen.Dense(3, dtype=jnp.bfloat16, dot_general=dot_f32), x_2d),
+      (linen.DenseGeneral(3, dtype=jnp.bfloat16, dot_general=dot_f32), x_2d),
+      (
+        linen.Einsum(
+          (4, 3),
+          'bi,io->bo',
+          dtype=jnp.bfloat16,
+          preferred_element_type=jnp.float32,
+        ),
+        x_2d,
+      ),
+      (
+        linen.Conv(
+          3,
+          kernel_size=(3,),
+          dtype=jnp.bfloat16,
+          conv_general_dilated=conv_f32,
+        ),
+        x_3d,
+      ),
+      (
+        linen.ConvTranspose(
+          3,
+          kernel_size=(3,),
+          dtype=jnp.bfloat16,
+          preferred_element_type=jnp.float32,
+        ),
+        x_3d,
+      ),
+    ]
+    with jax.numpy_dtype_promotion('strict'):
+      for mod, x in cases:
+        variables = mod.init(key, x)
+        y = mod.apply(variables, x)
+        self.assertEqual(y.dtype, jnp.float32)
+
+
 if __name__ == '__main__':
   absltest.main()
