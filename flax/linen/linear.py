@@ -17,7 +17,6 @@
 from collections.abc import Iterable, Sequence
 from typing import Any, Protocol
 
-from flax.core import meta
 from flax.linen import initializers
 from flax.linen import module
 from flax.linen.dtypes import promote_dtype
@@ -149,9 +148,8 @@ class DenseGeneral(Module):
       )
       flat_shape = jax.tree_util.tree_map(int, flat_shape)
       kernel = self.kernel_init(rng, flat_shape, dtype)
-      if isinstance(kernel, meta.AxisMetadata):
-        return meta.replace_boxed(kernel, jnp.reshape(kernel.unbox(), shape))
-      return jnp.reshape(kernel, shape)
+      # Unboxing here would apply sharding constraints to the flat shape.
+      return jax.tree.map(lambda x: jnp.reshape(x, shape), kernel)
 
     batch_shape = tuple(inputs.shape[ax] for ax in batch_dims)
     # batch and non-contracting dims of input with 1s for batch dims.
@@ -176,9 +174,7 @@ class DenseGeneral(Module):
         )
         flat_shape = jax.tree_util.tree_map(int, flat_shape)
         bias = self.bias_init(rng, flat_shape, dtype)
-        if isinstance(bias, meta.AxisMetadata):
-          return meta.replace_boxed(bias, jnp.reshape(bias.unbox(), shape))
-        return jnp.reshape(bias, shape)
+        return jax.tree.map(lambda x: jnp.reshape(x, shape), bias)
 
       bias = self.param(
         'bias', bias_init_wrap, batch_shape + features, self.param_dtype
