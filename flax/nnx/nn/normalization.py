@@ -1455,3 +1455,16 @@ class SpectralNorm(Module):
 
     dtype = dtypes.canonicalize_dtype(param, u, v, sigma, dtype=self.dtype)
     orig_param[...] = jnp.asarray(param, dtype)
+
+  def set_view(
+      self,
+      use_running_average: bool | None = None,
+  ):
+    """Class method used by ``nnx.view``.
+
+    Args:
+      use_running_average: if True, the stored ``u`` vector and ``sigma``
+        value will not be updated.
+    """
+    if use_running_average is not None:
+      self.use_running_average = use_running_average

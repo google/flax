@@ -602,6 +602,19 @@ class TestLinenConsistency(parameterized.TestCase):
       linen_out[1]['batch_stats']['norm_layer']['seq/layers_0/kernel/sigma'],
     )
 
+  def test_spectralnorm_view(self):
+    rngs = nnx.Rngs(0)
+    layer = nnx.SpectralNorm(nnx.Linear(4, 4, rngs=rngs), rngs=rngs)
+    model = nnx.Sequential(nnx.BatchNorm(4, rngs=rngs), layer)
+    eval_model = nnx.view(model, use_running_average=True)
+    sigma = layer.batch_stats[('kernel', 'sigma')]
+
+    eval_model(jnp.ones((2, 4)))
+    self.assertEqual(sigma[...], 1.0)
+
+    model(jnp.ones((2, 4)))
+    self.assertNotEqual(sigma[...], 1.0)
+
 
 if __name__ == '__main__':
   absltest.main()
