@@ -105,6 +105,27 @@ class LinearTest(parameterized.TestCase):
     y, _ = dg_module.init_with_output(rng, x)
     np.testing.assert_allclose(y, np.full((1, 2, 2), 4.0))
 
+  def test_dense_general_partitioned_features(self):
+    mesh = jax.sharding.Mesh(np.array(jax.local_devices()[:1]), ('model',))
+    kernel_axes = (None, None, 'model')
+    bias_axes = (None, 'model')
+    kernel_init = initializers.lecun_normal()
+    bias_init = initializers.normal()
+    layer = nn.DenseGeneral(
+      features=(2, 4),
+      kernel_init=nn.with_partitioning(kernel_init, kernel_axes, mesh),
+      bias_init=nn.with_partitioning(bias_init, bias_axes, mesh),
+    )
+    flat = nn.Dense(features=8, kernel_init=kernel_init, bias_init=bias_init)
+    rng = random.key(0)
+    x = jnp.ones((1, 3))
+    y, variables = layer.init_with_output(rng, x)
+    expected, _ = flat.init_with_output(rng, x)
+    params = variables['params']
+    self.assertEqual(params['kernel'].names, kernel_axes)
+    self.assertEqual(params['bias'].names, bias_axes)
+    np.testing.assert_allclose(y, expected.reshape((1, 2, 4)), rtol=1e-5)
+
   def test_dense_general_two_in(self):
     rng = dict(params=random.key(0))
     x = jnp.ones((1, 2, 2))
