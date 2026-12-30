@@ -306,7 +306,7 @@ class LinearGeneral(Module):
     if bias is not None:
       # expand bias shape to broadcast bias over batch dims.
       bias = jnp.reshape(bias, (*expanded_batch_shape, *self.out_features))
-      out += bias
+      out += jnp.astype(bias, out.dtype)
     return out
 
 
@@ -428,7 +428,7 @@ class Linear(Module):
     )
     assert self.use_bias == (bias is not None)
     if bias is not None:
-      y += jnp.reshape(bias, (1,) * (y.ndim - 1) + (-1,))
+      y += jnp.astype(jnp.reshape(bias, (1,) * (y.ndim - 1) + (-1,)), y.dtype)
     return y
 
 
@@ -573,7 +573,7 @@ class Einsum(Module):
       broadcasted_bias_shape = self._infer_broadcasted_bias_shape(
         einsum_str, inputs, kernel
       )
-      y += jnp.reshape(bias, broadcasted_bias_shape)
+      y += jnp.astype(jnp.reshape(bias, broadcasted_bias_shape), y.dtype)
     return y
 
   def _infer_broadcasted_bias_shape(
@@ -912,7 +912,7 @@ class Conv(Module):
 
     if self.use_bias:
       bias = bias.reshape((1,) * (y.ndim - bias.ndim) + bias.shape)  # type: ignore
-      y += bias
+      y += jnp.astype(bias, y.dtype)
 
     if num_batch_dimensions != 1:
       output_shape = input_batch_shape + y.shape[1:]
@@ -1212,7 +1212,7 @@ class ConvTranspose(Module):
         y = y.sum(axis=i)
 
     if self.use_bias:
-      y += jnp.reshape(bias, (1,) * (y.ndim - 1) + (-1,))  # type: ignore
+      y += jnp.astype(jnp.reshape(bias, (1,) * (y.ndim - 1) + (-1,)), y.dtype)  # type: ignore
 
     if num_batch_dimensions != 1:
       output_shape = input_batch_shape + y.shape[1:]
