@@ -230,8 +230,8 @@ def dot_product_attention(
   https://arxiv.org/abs/1706.03762. It calculates the attention weights given
   query and key and combines the values using the attention weights.
 
-  Will use the more optimized `jax.nn.dot_product_attention` if dropout is
-  not activated and `module=None`.
+  Uses ``jax.nn.dot_product_attention`` when ``dropout_rate`` is zero,
+  ``module`` is ``None``, and keys and values have the same depth per head.
 
   .. note::
     ``query``, ``key``, ``value`` needn't have any batch dimensions.
@@ -283,8 +283,12 @@ def dot_product_attention(
       f'{value.shape[-3]}.'
     )
 
-  # Criteria that invoke the more optimized dot product attention
-  if dropout_rate == 0.0 and module is None:
+  # JAX requires equal key and value shapes. Keep its head count validation
+  # when the shapes differ in more than just depth.
+  only_depth_differs = (
+    key.shape[-2] == value.shape[-2] and key.shape[-1] != value.shape[-1]
+  )
+  if dropout_rate == 0.0 and module is None and not only_depth_differs:
     # make sure qkv batch are compressed to one dim
     query_shape = query.shape
     if len(query_shape) > 4:

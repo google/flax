@@ -339,7 +339,8 @@ class TestKVFeatures(parameterized.TestCase):
 
 class TestGQADotProductAttention(parameterized.TestCase):
 
-  def test_gqa_shapes(self):
+  @parameterized.parameters(8, 3)
+  def test_gqa_shapes(self, value_depth):
     B, T, S = 2, 4, 5
     D = 8
     num_heads_q = 6
@@ -348,10 +349,10 @@ class TestGQADotProductAttention(parameterized.TestCase):
     k1, k2, k3 = jax.random.split(jax.random.key(0), 3)
     query = jax.random.normal(k1, (B, T, num_heads_q, D))
     key   = jax.random.normal(k2, (B, S, num_heads_kv, D))
-    value = jax.random.normal(k3, (B, S, num_heads_kv, D))
+    value = jax.random.normal(k3, (B, S, num_heads_kv, value_depth))
 
     output = nnx.dot_product_attention(query, key, value)
-    expected_shape = (B, T, num_heads_q, D)
+    expected_shape = (B, T, num_heads_q, value_depth)
     self.assertEqual(output.shape, expected_shape)
 
   def test_gqa_invalid_heads(self):
@@ -440,6 +441,23 @@ class TestDropoutRateValidation(parameterized.TestCase):
 
 
 class TestDotProductAttentionValidation(parameterized.TestCase):
+
+  def test_distinct_value_depth(self):
+    query = jnp.ones((1, 1, 1))
+    key = jnp.ones((2, 1, 1))
+    value = jnp.array([[[2., 4.]], [[6., 8.]]])
+
+    # Equal logits give the mean of the two value vectors.
+    out = nnx.dot_product_attention(query, key, value)
+    np.testing.assert_array_equal(out, [[[4., 6.]]])
+
+  def test_mismatched_kv_heads_and_depths(self):
+    query = jnp.ones((1, 4, 2))
+    key = jnp.ones((2, 2, 2))
+    value = jnp.ones((2, 1, 3))
+
+    with self.assertRaises(ValueError):
+      nnx.dot_product_attention(query, key, value)
 
   @parameterized.parameters(
     ((2, 16, 4, 8), (16, 4, 8), (16, 4, 8), 'same rank'),
