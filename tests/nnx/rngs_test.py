@@ -15,6 +15,7 @@
 from functools import partial
 from typing import Any
 import re
+import warnings
 
 import jax
 import jax.numpy as jnp
@@ -474,6 +475,125 @@ class TestRngs(parameterized.TestCase):
     )
     self.assertEqual(new_rngs_mapped.params.key.shape, (5,))
     self.assertEqual(new_rngs_mapped['dropout'].key.shape, ())
+
+  @parameterized.parameters(True, False)
+  def test_with_rngs_specific_rule_overrides_wildcard(self, graph):
+    # Wildcard split + specific fork
+    rngs = nnx.Rngs(params=0, dropout=1)
+    orig_dropout_key = rngs['dropout'].key[...].copy()
+    r1 = nnx.with_rngs(
+        rngs, split=4, fork='dropout', graph=graph, graph_updates=False
+    )
+    self.assertEqual(r1.params.key.shape, (4,))
+    self.assertEqual(r1['dropout'].key.shape, ())
+    self.assertFalse(jnp.array_equal(r1['dropout'].key[...], orig_dropout_key))
+
+    # Wildcard split + specific broadcast
+    rngs = nnx.Rngs(params=0, dropout=1)
+    r2 = nnx.with_rngs(
+        rngs,
+        split=4,
+        broadcast={'dropout': 4},
+        graph=graph,
+        graph_updates=False,
+    )
+    self.assertEqual(r2.params.key.shape, (4,))
+    self.assertEqual(r2['dropout'].key.shape, (4,))
+    # Split keys are distinct; broadcasted keys are all identical.
+    self.assertFalse(jnp.all(r2.params.key[...] == r2.params.key[...][0]))
+    self.assertTrue(jnp.all(r2['dropout'].key[...] == r2['dropout'].key[...][0]))
+
+    # Wildcard broadcast + specific fork
+    rngs = nnx.Rngs(params=0, dropout=1)
+    orig_dropout_key = rngs['dropout'].key[...].copy()
+    r3 = nnx.with_rngs(
+        rngs, broadcast=4, fork='dropout', graph=graph, graph_updates=False
+    )
+    self.assertEqual(r3.params.key.shape, (4,))
+    self.assertTrue(jnp.all(r3.params.key[...] == r3.params.key[...][0]))
+    self.assertEqual(r3['dropout'].key.shape, ())
+    self.assertFalse(jnp.array_equal(r3['dropout'].key[...], orig_dropout_key))
+
+    # Mapping with fallback wildcard + specific broadcast on another stream
+    rngs = nnx.Rngs(params=0, dropout=1, noise=2)
+    r4 = nnx.with_rngs(
+        rngs,
+        split={'params': 4, ...: 8},
+        broadcast={'dropout': 2},
+        graph=graph,
+        graph_updates=False,
+    )
+    self.assertEqual(r4.params.key.shape, (4,))
+    self.assertEqual(r4['dropout'].key.shape, (2,))
+    self.assertTrue(jnp.all(r4['dropout'].key[...] == r4['dropout'].key[...][0]))
+    self.assertEqual(r4.noise.key.shape, (8,))
+
+  @parameterized.parameters(True, False)
+  def test_with_rngs_conflicting_wildcards_raise(self, graph):
+    for kwargs in (
+        dict(split=4, fork=...),
+        dict(split=4, broadcast=4),
+        dict(broadcast=4, fork=...),
+        dict(split={nnx.Everything(): 4}, fork=True),
+    ):
+      rngs = nnx.Rngs(params=0, dropout=1)
+      with self.assertRaisesRegex(ValueError, re.compile(r'multiple rules')):
+        nnx.with_rngs(rngs, graph=graph, graph_updates=False, **kwargs)
+
+  @parameterized.product(
+      graph=[True, False],
+      graph_updates=[True, False],
+  )
+  def test_fork_rngs_mapping_first_match_wins(
+      self, graph: bool, graph_updates: bool
+  ):
+    with warnings.catch_warnings():
+      warnings.simplefilter('ignore', DeprecationWarning)
+      # First matching filter has split=None, fallback wildcard has split=4.
+      rngs = nnx.Rngs(params=0, dropout=1)
+      orig_params_key = rngs.params.key[...].copy()
+      orig_dropout_key = rngs['dropout'].key[...].copy()
+      res = nnx.fork_rngs(
+          rngs,
+          split={'params': None, ...: 4},
+          graph=graph,
+          graph_updates=graph_updates,
+      )
+      if graph and graph_updates:
+        self.assertEqual(rngs.params.key.shape, ())
+        self.assertEqual(rngs['dropout'].key.shape, (4,))
+        nnx.restore_rngs(res)
+        self.assertTrue(jnp.array_equal(rngs.params.key[...], orig_params_key))
+        self.assertTrue(
+            jnp.array_equal(rngs['dropout'].key[...], orig_dropout_key)
+        )
+      else:
+        self.assertEqual(res.params.key.shape, ())
+        self.assertEqual(res['dropout'].key.shape, (4,))
+
+      # First matching filter has split=4, fallback wildcard has split=None.
+      rngs2 = nnx.Rngs(params=0, dropout=1)
+      orig_params_key2 = rngs2.params.key[...].copy()
+      orig_dropout_key2 = rngs2['dropout'].key[...].copy()
+      res2 = nnx.fork_rngs(
+          rngs2,
+          split={'params': 4, ...: None},
+          graph=graph,
+          graph_updates=graph_updates,
+      )
+      if graph and graph_updates:
+        self.assertEqual(rngs2.params.key.shape, (4,))
+        self.assertEqual(rngs2['dropout'].key.shape, ())
+        nnx.restore_rngs(res2)
+        self.assertTrue(
+            jnp.array_equal(rngs2.params.key[...], orig_params_key2)
+        )
+        self.assertTrue(
+            jnp.array_equal(rngs2['dropout'].key[...], orig_dropout_key2)
+        )
+      else:
+        self.assertEqual(res2.params.key.shape, (4,))
+        self.assertEqual(res2['dropout'].key.shape, ())
 
 
   def test_dunder_raises_attribute_error(self):

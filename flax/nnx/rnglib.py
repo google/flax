@@ -1015,19 +1015,33 @@ def with_rngs(
           results['fork'] = (filter,)
           break
 
-      if len(results) > 1:
-        specific_matches = [r for r, info in results.items() if info[0] not in (..., True)]
-        if len(specific_matches) > 1:
-          rule_descriptions = '\n'.join(f'  - {rule} matches filter {info[0]!r}' for rule, info in results.items())
+      if not results:
+        return val
+
+      if len(results) == 1:
+        selected_rule = next(iter(results))
+      else:
+        specific_matches = [
+          r
+          for r, info in results.items()
+          if info[0] not in (..., True)
+          and not isinstance(info[0], filterlib.Everything)
+        ]
+        if len(specific_matches) != 1:
+          rule_descriptions = '\n'.join(
+            f'  - {rule} matches filter {info[0]!r}'
+            for rule, info in results.items()
+          )
           raise ValueError(
             f"RngStream at path {path} matches multiple rules:\n{rule_descriptions}"
           )
+        selected_rule = specific_matches[0]
 
-      if 'split' in results:
+      if selected_rule == 'split':
         return val.split(results['split'][1])
-      if 'broadcast' in results:
+      if selected_rule == 'broadcast':
         return val.broadcast(results['broadcast'][1])
-      if 'fork' in results:
+      if selected_rule == 'fork':
         return val.fork()
     return val
 
@@ -1336,18 +1350,18 @@ def _graph_updates_fork_rngs(
 ) -> SplitBackups:
   backups: list[StreamBackup] = []
   for path, stream in graphlib.iter_graph(node, graph=graph):
-    for predicate, splits in predicate_splits.items():
-      if (
-          isinstance(stream, RngStream)
-          and predicate((*path, 'key'), stream.key)
-          and predicate((*path, 'count'), stream.count)
-      ):
-        forked_stream = stream.fork(split=splits)
-        # backup the original stream state
-        backups.append((stream, stream.key[...], stream.count[...]))
-        # apply the forked key and count to the original stream
-        stream.key.set_value(forked_stream.key.get_value())
-        stream.count.set_value(forked_stream.count.get_value())
+    if isinstance(stream, RngStream):
+      for predicate, splits in predicate_splits.items():
+        if predicate((*path, 'key'), stream.key) and predicate(
+            (*path, 'count'), stream.count
+        ):
+          forked_stream = stream.fork(split=splits)
+          # backup the original stream state
+          backups.append((stream, stream.key[...], stream.count[...]))
+          # apply the forked key and count to the original stream
+          stream.key.set_value(forked_stream.key.get_value())
+          stream.count.set_value(forked_stream.count.get_value())
+          break
 
   return SplitBackups(backups)
 
