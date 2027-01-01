@@ -231,6 +231,24 @@ class TestVariable(parameterized.TestCase):
       v.get_metadata('out_sharding'), jax.sharding.PartitionSpec('y')
     )
 
+  def test_variable_name_from_type_same_class_name(self):
+    def make_type():
+      class SameName(nnx.Variable):
+        pass
+
+      return SameName
+
+    first, second = make_type(), make_type()
+    nnx.variable_name_from_type(first, allow_register=True)
+
+    with self.assertRaises(ValueError) as context:
+      nnx.variable_name_from_type(second, allow_register=True)
+    self.assertEqual(
+      str(context.exception),
+      f'Name SameName is already registered in the registry as {first}. '
+      f'It cannot be linked with this type {second}.',
+    )
+
 
 if __name__ == '__main__':
   absltest.main()
