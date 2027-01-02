@@ -147,6 +147,20 @@ class TestHelpers(absltest.TestCase):
     del d['a']
     self.assertNotIn('a', d)
 
+  def test_dict_missing_key_named_like_a_method(self):
+    d = nnx.Dict({'train': 1})
+    self.assertEqual(d['train'], 1)
+
+    # 'eval' is a Module method and 'values' a Mapping method, not items of d
+    for key in ('eval', 'values'):
+      self.assertNotIn(key, d)
+      self.assertIsNone(d.get(key))
+      with self.assertRaises(KeyError):
+        _ = d[key]
+
+    self.assertEqual(d.setdefault('eval', 2), 2)
+    self.assertEqual(dict(d), {'train': 1, 'eval': 2})
+
   def test_list_mutable_sequence(self):
     l = nnx.List([1, 2, 3])
     self.assertEqual(len(l), 3)
