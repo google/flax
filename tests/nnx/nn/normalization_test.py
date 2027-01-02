@@ -400,7 +400,10 @@ class TestLinenConsistency(parameterized.TestCase):
           4, dtype=self.dtype, param_dtype=self.param_dtype
         )
         self.weight_norm = linen.WeightNorm(
-          self.dense, variable_filter={'kernel'}, scale_init=scale_init
+          self.dense,
+          variable_filter={'kernel'},
+          scale_init=scale_init,
+          param_dtype=self.param_dtype,
         )
 
       def __call__(self, x, *, mask=None):
@@ -420,14 +423,23 @@ class TestLinenConsistency(parameterized.TestCase):
     linen_out = linen_model.apply(variables, x)
     nnx_out = nnx_model(x)
 
-    np.testing.assert_array_equal(
-      variables['params']['weight_norm']['dense/kernel/scale'],
-      nnx_model.normed.scales[('kernel',)][...])
+    linen_scale = variables['params']['weight_norm']['dense/kernel/scale']
+    nnx_scale = nnx_model.normed.scales[('kernel',)][...]
+    np.testing.assert_array_equal(linen_scale, nnx_scale)
+    self.assertEqual(linen_scale.dtype, nnx_scale.dtype)
     np.testing.assert_array_equal(linen_out, nnx_out)
+    self.assertEqual(linen_out.dtype, nnx_out.dtype)
 
     # scales must be Params so they train (issue #5577)
     assert isinstance(nnx_model.normed.scales[('kernel',)], nnx.Param)
     assert 'scales' in nnx.state(nnx_model.normed, nnx.Param)
+
+  def test_weightnorm_scales_use_param_dtype(self):
+    layer = nnx.Linear(8, 4, param_dtype=jnp.bfloat16, rngs=nnx.Rngs(0))
+    normed = nnx.WeightNorm(layer, param_dtype=jnp.bfloat16, rngs=nnx.Rngs(1))
+    self.assertEqual(normed.scales[('kernel',)][...].dtype, jnp.bfloat16)
+    normed(jnp.ones((2, 8), jnp.bfloat16))
+    self.assertEqual(layer.kernel[...].dtype, jnp.bfloat16)
 
   @parameterized.product(
     dtype=[jnp.float32, jnp.float16],
