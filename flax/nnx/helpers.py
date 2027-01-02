@@ -62,10 +62,10 @@ class Dict(reprlib.MappingReprMixin, Module, tp.MutableMapping[str, A]):
       setattr(self, name, value)
 
   def __getitem__(self, key) -> A:
-    try:
-      return getattr(self, key)
-    except AttributeError as e:
-      raise KeyError(key) from e
+    # getattr alone would also find methods and class attributes
+    if key not in vars(self):
+      raise KeyError(key)
+    return getattr(self, key)
 
   def __setitem__(self, key, value):
     setattr(self, key, value)
