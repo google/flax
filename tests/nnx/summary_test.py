@@ -355,5 +355,39 @@ class SummaryTest(absltest.TestCase):
 
     self.assertEqual(foo.double(2), 4)
 
+  def test_tabulate_methods_with_same_inputs(self):
+    class AutoEncoder(nnx.Module):
+      def __init__(self, rngs: nnx.Rngs):
+        self.encoder = nnx.Linear(4, 2, rngs=rngs)
+        self.decoder = nnx.Linear(2, 4, rngs=rngs)
+
+      def encode(self, x):
+        return self.encoder(x)
+
+      def __call__(self, x):
+        return self.decoder(self.encode(x))
+
+    table = nnx.tabulate(
+      AutoEncoder(nnx.Rngs(0)),
+      jnp.ones((1, 4)),
+      console_kwargs=CONSOLE_TEST_KWARGS,
+    )
+
+    # __call__ and encode get the same input but are separate calls
+    rows = [
+      [cell.strip() for cell in line.split('│')[1:5]]
+      for line in table.splitlines()
+      if 'float32[1,' in line
+    ]
+    self.assertEqual(
+      rows,
+      [
+        ['', 'AutoEncoder', 'float32[1,4]', 'float32[1,4]'],
+        ['encode', 'AutoEncoder', 'float32[1,4]', 'float32[1,2]'],
+        ['encoder', 'Linear', 'float32[1,4]', 'float32[1,2]'],
+        ['decoder', 'Linear', 'float32[1,2]', 'float32[1,4]'],
+      ],
+    )
+
 if __name__ == '__main__':
   absltest.main()
