@@ -224,7 +224,7 @@ def _save_call_info(counter, tracer_args, f, node_stats, compute_flops, compute_
     path = node_info.path
     if method_name != '__call__':
       path = (*path, method_name)
-    identifier = (inputs_repr, object_id)
+    identifier = (inputs_repr, object_id, method_name)
     counter_val = next(counter)
     graphdef, state = nnx.split(((obj, *args), kwargs))
     if compute_flops:
